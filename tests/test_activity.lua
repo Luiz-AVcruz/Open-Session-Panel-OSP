@@ -108,7 +108,7 @@ for _,language in ipairs({'en','pt','es'}) do
     for _,option in ipairs(e.OSP.languageOptions) do
         check(e.OSP.languages[language][option.key]~=nil,'language selector label exists in '..language..': '..option.key)
     end
-    for _,key in ipairs({'activity_search','activity_search_help','activity_action_filter','activity_player_filter',
+    for _,key in ipairs({'activity_search','activity_action_filter','activity_player_filter',
         'activity_order_newest','activity_order_oldest','activity_clear','activity_all_actions','activity_all_players',
         'activity_entries_count','activity_no_history','activity_no_matches','activity_id'}) do
         check(e.OSP.languages[language][key]~=nil,'new key exists in '..language..': '..key)
@@ -126,7 +126,7 @@ eq(e.OSP.resolveLanguage('es'),'es','Spanish preference resolves')
 eq(e.OSP.L('__fallback_probe'),'English fallback','missing Spanish string falls back to English')
 w.reg['savegame.mod.osp_beta.language']='unknown'
 eq(e.OSP.getLanguage(),'en','unknown preference resolves to English')
-eq(e.OSP.L('activity_subtitle'),'Actions recorded in this session.','unknown preference displays English')
+eq(e.OSP.L('activity_search'),'Search activity','unknown preference displays English')
 
 local function chooseDropdown(ui, field, option)
     ui:clickControl(field)
@@ -157,6 +157,31 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     eq(env.OSP.UI.getState().activity.query,'p','focused input captures the menu shortcut key as text')
     ui:tick('backspace');ui:tick('f1');eq(env.OSP.UI.getState().activity.query,'','named key does not enter Activity query')
     check(#ui.sent==0,'search and empty filters send no gameplay RPC')
+end
+
+-- The compact header leaves room for history and keeps localized captions
+-- visible alongside the search, even at the smallest supported test size.
+for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
+    local ui=fixture(size[1],size[2]);local env=ui.api
+    ui.capturePaint=true;env.shared.osp.log=e.OSP.copy(logs)
+    env.OSP.UI.open(true);env.OSP.UI.selectTab('activity')
+    for _,language in ipairs({'en','pt','es'}) do
+        ui.reg['savegame.mod.osp_beta.language']=language
+        local st=ui:draw();local c=st.controls
+        local lookup={};for _,paint in ipairs(ui.paints) do if paint.kind=='text' then lookup[paint.text]=lookup[paint.text] or paint end end
+        check(c.activity_search.y==c.activity_order.y and c.activity_order.y==c.activity_clear.y,'search and actions share the first row')
+        check(c.activity_search.x+c.activity_search.w<c.activity_order.x and c.activity_order.x+c.activity_order.w<c.activity_clear.x,'first-row controls do not overlap')
+        check(c.activity_action_filter.y==c.activity_player_filter.y and c.activity_action_filter.y>c.activity_search.y,'selectors share the second row')
+        check(c.activity_action_filter.x+c.activity_action_filter.w<c.activity_player_filter.x,'selectors do not overlap')
+        check(c.activity_clear.disabled,'clear is disabled at default filters')
+        for _,key in ipairs({'activity_search','activity_order_newest','activity_clear','activity_action_filter','activity_player_filter'}) do
+            check(lookup[env.OSP.L(key)],'complete Activity caption in '..language..': '..key)
+        end
+        local total=lookup[env.OSP.L('activity_entries_count',#logs,#logs)]
+        local first=lookup.Host
+        check(total and total.y<c.activity_search.y,'result count appears in the header')
+        check(first and first.y-st.layout.oy-st.layout.contentY<165,'first history row appears immediately below the filters')
+    end
 end
 
 -- Settings exposes the shared language list at all requested UI widths.

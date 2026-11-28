@@ -1253,4 +1253,93 @@ do
     eq(p.params.flyMode,true,'native Noclip resumes after leaving the vehicle')
     eq(p.velocity[3],-t.api.shared.osp.players[2].noclipSpeed,'configured Noclip movement resumes')
 end
+-- Fire cleanup is a one-shot map action with its own delegated permission.
+do
+    local t=world()
+    local fires={{-10,4,200},{2000,20,-3000}}
+    local calls=0
+    t.api.RemoveAabbFires=function(lo,hi)
+        calls=calls+1
+        local removed=0
+        for i=#fires,1,-1 do
+            local p=fires[i]
+            if p[1]>=lo[1] and p[1]<=hi[1] and p[2]>=lo[2] and p[2]<=hi[2] and p[3]>=lo[3] and p[3]<=hi[3] then
+                table.remove(fires,i)
+                removed=removed+1
+            end
+        end
+        return removed
+    end
+    eq(t.command(11,'role_assign',23,{id='moderator'}),true)
+    local ok,code=t.command(23,'clear_fire',0)
+    eq(ok,false);eq(code,'denied');eq(calls,0)
+    ok,code=t.command(11,'clear_fire',23)
+    eq(ok,false);eq(code,'invalid');eq(calls,0)
+    local details
+    ok,code,details=t.command(11,'clear_fire',0)
+    eq(ok,true);eq(details.affected,2);eq(#fires,0);eq(calls,1)
+    local log=t.api.shared.osp.log
+    eq(log[#log].action,'clear_fire');eq(log[#log].affected,2)
+    fires[1]={0,2,0};t.tick();eq(#fires,1);eq(calls,1)
+    ok,code,details=t.command(11,'role_save',0,{id='',version=0,name='Fire control',permissions={clear_fire=2}})
+    eq(ok,true);eq(t.command(11,'role_assign',23,{id=details.template.id}),true)
+    ok,code,details=t.command(23,'clear_fire',0)
+    eq(ok,true);eq(details.affected,1);eq(calls,2)
+    ok,code,details=t.command(23,'clear_fire',0)
+    eq(ok,true);eq(details.affected,0);eq(calls,3)
+end
+-- Return belongs to the caller's current entry and their latest successful Go to.
+do
+    local t=world()
+    local actor=t.players[23]
+    local function canGoBack()
+        for _,p in ipairs(t.api.shared.osp.players) do
+            if p.id==23 then
+                eq(p.returnPoint,nil,'the saved transform stays on the server')
+                return p.canGoBack
+            end
+        end
+    end
+    eq(t.command(11,'role_assign',23,{id='self'}),true)
+    t.players[11].position={pos={5,4,3},rot={0,.6,0,.8}}
+    local original=t.api.OSP.copy(actor.position)
+    eq(t.command(23,'goto',11),true)
+    eq(t.command(23,'goto',11),true,'repeat at the same destination')
+    t.players[11].position.pos[1]=7
+    eq(t.command(23,'goto',11),true,'repeat at a nearby destination')
+    eq(actor.position.pos[1],7,'the nearby repeat still moves the player')
+    eq(t.command(23,'go_back',23),true)
+    for i=1,3 do eq(actor.position.pos[i],original.pos[i],'nearby repeats preserve the original return') end
+    t.players[11].position.pos[1]=5
+    eq(t.command(23,'goto',11),true)
+    local saved=t.api.OSP.copy(actor.position)
+    eq(t.command(23,'goto',47),true)
+    eq(canGoBack(),true)
+    eq(t.command(23,'goto',23),false)
+    eq(t.command(11,'go_back',23),false,'the host cannot return someone else')
+    eq(t.command(23,'go_back',23,{position={1,2,3}}),false,'coordinates are never accepted')
+    eq(t.command(11,'role_assign',23,{id='guest'}),true)
+    eq(t.command(23,'go_back',23),false,'revoked travel permission blocks return')
+    eq(t.command(11,'role_assign',23,{id='self'}),true)
+    t.players[47]=nil;t.tick()
+    actor.vehicle=17;actor.velocity={1,2,3}
+    eq(t.command(23,'go_back',23),true)
+    eq(actor.vehicle,0)
+    for i=1,3 do eq(actor.position.pos[i],saved.pos[i]);eq(actor.velocity[i],0) end
+    for i=1,4 do eq(actor.position.rot[i],saved.rot[i]) end
+    eq(canGoBack(),false);eq(t.command(23,'go_back',23),false)
+    eq(t.api.shared.osp.log[#t.api.shared.osp.log].action,'go_back')
+
+    eq(t.command(23,'goto',11),true)
+    eq(t.command(23,'respawn',23),true);eq(canGoBack(),false)
+    eq(t.command(23,'goto',11),true)
+    actor.health=0;t.tick();eq(canGoBack(),false)
+    actor.health=1;t.tick()
+    eq(t.command(23,'goto',11),true)
+    local previousJoin=t.context(23)
+    t.removed={23};t.tick()
+    eq(canGoBack(),false)
+    eq(t.command(23,'go_back',23,nil,previousJoin),false,'old entries cannot return')
+    eq(world().api.shared.osp.players[2].canGoBack,false,'a new map starts without a return')
+end
 print('PASS server boundary: '..count..' assertions')

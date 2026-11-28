@@ -7,7 +7,7 @@ OSP.Activity = {}
 local A = OSP.Activity
 
 A.actionKeys = {
-    heal="heal",kill="kill",respawn="respawn",["goto"]="go_to",bring="bring",eject="eject",
+    heal="heal",kill="kill",respawn="respawn",["goto"]="go_to",go_back="go_back",bring="bring",eject="eject",
     god="god_mode",fly="fly",fly_speed="fly_normal_action",fly_boost="fly_shift_action",
     noclip_speed="noclip_normal_action",noclip_boost="noclip_shift_action",noclip="noclip",
     freeze="freeze",strength="strength",ammo="ammo",ammo_restore="ammo_restore",
@@ -16,20 +16,20 @@ A.actionKeys = {
     collective_future="collective_actions",players_group="collective_actions",
     roles_assign_many="role_assignment_title",admin="admin_access",role_assign="permissions",
     role_save="permissions",role_delete="permissions",role_reset="permissions",reset_player="reset_player",
-    heal_all="heal_all",bring_all="bring_all",rule="session_rules",reset_rules="reset_rules",
+    heal_all="heal_all",bring_all="bring_all",rule="session_rules",reset_rules="reset_rules",clear_fire="clear_fire",
     restart="restart",announce="announcement",tool="tools",tool_all="tools",tools="tools",
-    tools_all="tools",tool_policy="global_rules",tool_policy_bulk="global_rules",
+    tools_all="tools",role_tool_policy="tool_mode_role",role_tool_exception_scope="tool_role_exception_scope",tool_policy="global_rules",tool_policy_bulk="global_rules",
     tool_policy_selection="global_rules",tool_conflict_mode="compatibility_title",
     tools_selection="tools",tools_selection_all="tools",tools_filtered="tools",tools_filtered_all="tools",
 }
 
 A.actionOrder = {
-    "heal","kill","respawn","go_to","bring","eject","god_mode","fly","fly_normal_action",
+    "heal","kill","respawn","go_to","go_back","bring","eject","god_mode","fly","fly_normal_action",
     "fly_shift_action","noclip_normal_action","noclip_shift_action","noclip","freeze","strength",
     "ammo","ammo_restore","strength_force_label","strength_mass_label","strength_throw",
     "strength_throw_speed_label","speed","effects_on_load","collective_actions","role_assignment_title",
-    "admin_access","permissions","reset_player","heal_all","bring_all","session_rules","reset_rules",
-    "restart","announcement","tools","global_rules","compatibility_title","status",
+    "admin_access","permissions","reset_player","heal_all","bring_all","session_rules","reset_rules","clear_fire",
+    "restart","announcement","tools","global_rules","tool_mode_role","tool_role_exception_scope","compatibility_title","status",
 }
 
 function A.resultKey(result)
@@ -86,9 +86,11 @@ function A.detailText(e, s, T, toolName, clip)
                 end
                 detail = detail .. " · " .. name
             end
+            if e.action=="role_tool_policy" then detail=T("tool_mode_role").." · "..A.namedRole(s and s.templates,a.role).." · "..detail end
             if a.category then detail = detail .. " · " .. T("filter_" .. a.category) end
             if a.tools then detail = detail .. " · " .. T("tools_selection_count", a.tools) end
         end
+    elseif e.action=="role_tool_exception_scope" then detail=detail.." · "..T(e.argument and "tool_scope_role" or "tool_scope_player")
     elseif type(e.argument) == "boolean" then detail = detail .. " · " .. T(e.argument and "on" or "off")
     elseif type(e.argument) == "number" then detail = detail .. " · " .. tostring(e.argument)
     elseif type(e.argument) == "string" then detail = detail .. " · " .. (clip and clip(e.argument, 64) or e.argument) end

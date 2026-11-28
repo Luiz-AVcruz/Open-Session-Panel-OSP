@@ -824,6 +824,168 @@ for _,size in ipairs({{1024,768},{1920,1080}}) do
     local nextMap=world(size[1],size[2],w.reg);eq(nextMap.api.OSP.ToolSearch.query,'','term is not saved between missions')
  end
 end
+-- Return stays in the Players header, outside the selection and scope.
+for _,size in ipairs({{640,480},{1920,1080}}) do
+    for _,language in ipairs({'en','pt','es'}) do
+        local w=world(unpack(size));local e=w.api
+        w.reg['savegame.mod.osp_beta.language']=language
+        e.OSP.UI.open(true);e.OSP.UI.selectTab('players')
+        eq(w:draw().controls.go_back,nil,'no return before a successful Go to')
+        w:clickControl('player_23')
+        e.shared.osp.players[1].canGoBack=true
+        local st=w:draw()
+        eq(st.selected,23)
+        local back,scope=st.controls.go_back,st.controls.group_scope
+        check(back.y==scope.y and back.x+back.w<scope.x,'return fits beside the scope control')
+        local captions={}
+        for _,label in ipairs(w.texts) do captions[label]=true end
+        check(captions[e.OSP.L('go_back')] and captions[e.OSP.L('players')],'caption and heading fit in '..language)
+        w:clickControl('group_scope');w:clickControl('group_scope_option_all')
+        w:clickControl('go_back')
+        local args=w.sent[#w.sent].args
+        eq(args[2],'go_back');eq(args[3],11);eq(args[4],nil)
+        eq(args[6].targetJoin,e.shared.osp.players[1].profileChallenge,'return carries the caller entry marker')
+        check(w:draw().controls.go_back.disabled,'return is blocked while the request is pending')
+        e.shared.osp.players[1].canGoBack=false;w:ack()
+        eq(w:draw().controls.go_back,nil,'consumed return disappears')
+    end
+end
+
+-- Session keeps rule controls aligned and map/announcement actions reachable.
+for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
+    for _,language in ipairs({'en','pt','es'}) do
+        local w=world(unpack(size));local e=w.api;w.capturePaint=true
+        w.reg['savegame.mod.osp_beta.language']=language
+        e.OSP.UI.open(true);e.OSP.UI.selectTab('session')
+        local st=w:draw();local c=st.controls
+        local function shows(key)
+            for _,value in ipairs(w.texts) do if value==e.OSP.L(key) then return true end end
+            return false
+        end
+        local function active(control)
+            for _,paint in ipairs(w.paints) do
+                if paint.kind=='rect' and paint.w==3 and paint.h==34 and paint.x==control.x and paint.y==control.y then return true end
+            end
+            return false
+        end
+        for _,key in ipairs({'session_rules','time_scale','rain','fog','regeneration','map_default'}) do
+            check(shows(key),'complete Session caption in '..language..': '..key)
+        end
+        local inline=size[1]~=640
+        local right=c.rule_fog_up.x+c.rule_fog_up.w
+        local previousPlus
+        for i,rule in ipairs({'time','rain','fog'}) do
+            local input,minus,plus=c['rule_'..rule..'_value'],c['rule_'..rule..'_down'],c['rule_'..rule..'_up']
+            eq(input.y,minus.y);eq(minus.y,plus.y)
+            check(minus.x+minus.w<input.x and input.x+input.w<plus.x,'steppers flank the numeric field without overlapping')
+            if inline and i>1 then
+                eq(plus.y,previousPlus.y,'the numeric rules share a row')
+                check(previousPlus.x+previousPlus.w<minus.x,'wide rule groups do not overlap')
+            elseif not inline then
+                eq(plus.x+plus.w,right,'stacked rule groups share a right edge')
+                check(not previousPlus or plus.y>previousPlus.y,'stacked rule groups have separate rows')
+            end
+            previousPlus=plus
+        end
+        local regenLabel,regenDefault
+        for _,paint in ipairs(w.paints) do
+            if paint.kind=='text' then
+                if paint.text==e.OSP.L('regeneration') then regenLabel=paint end
+                if paint.text==e.OSP.L('map_default') and paint.y>=c.regen_on.y
+                    and paint.y<c.regen_on.y+c.regen_on.h then regenDefault=paint end
+            end
+        end
+        eq(c.regen_on.y,c.regen_off.y,'regeneration choices share a row')
+        if inline then
+            check(c.regen_on.y>c.rule_fog_up.y,'regeneration is below the numeric rules')
+            eq(c.regen_on.y,c.clear_fire.y,'the fire action is alongside regeneration')
+            check(c.clear_fire.x>c.regen_off.x+c.regen_off.w,'fire and regeneration controls do not overlap')
+            check(math.abs(c.clear_fire.w-(c.regen_off.x+c.regen_off.w-c.regen_on.x))<.01,
+                'regeneration and clear fire controls have matching widths')
+        else
+            check(c.regen_on.y>c.rule_fog_up.y and c.regen_off.x+c.regen_off.w==right,
+                'regeneration follows fog in the stacked layout')
+        end
+        check(regenLabel and regenLabel.y==c.regen_on.y and regenLabel.x<c.regen_on.x,
+            'regeneration caption is alongside its controls')
+        check(regenDefault and regenDefault.x==regenLabel.x and regenDefault.y>regenLabel.y,
+            'map default stays underneath the regeneration caption')
+        check(not active(c.regen_on) and not active(c.regen_off),'map default selects neither regeneration button')
+        e.shared.osp.rules.time=1;e.shared.osp.rules.rain=.4;e.shared.osp.rules.fog=200
+        for _,setting in ipairs({{id='regen_on',value=true},{id='regen_off',value=false}}) do
+            w:clickControl(setting.id)
+            local args=w.sent[#w.sent].args
+            eq(args[2],'rule');eq(args[4].key,'regen');eq(args[4].value,setting.value)
+            e.shared.osp.rules.regen=setting.value;w:ack();st=w:draw()
+            check(active(st.controls[setting.id]) and not shows('map_default'),'explicit regeneration highlights its value without a default caption')
+        end
+        local fire=w:scrollTo('clear_fire')
+        st=w:draw()
+        local fireY=fire.y+st.scroll
+        if not inline then
+            check(fire.y>st.controls.regen_on.y and fire.x==st.controls.regen_on.x,'fire is stacked after regeneration')
+        end
+        check(shows('fire_heading') and shows('clear_fire'),'fire labels fit in '..language)
+        for _,affected in ipairs({2,0}) do
+            w:clickControl('clear_fire')
+            local args=w.sent[#w.sent].args
+            eq(args[2],'clear_fire');eq(args[3],0);eq(args[4],nil)
+            e.client.ospResult(true,'ok',{affected=affected},args[5]);st=w:draw()
+            eq(st.status,e.OSP.L(affected>0 and 'fire_cleared' or 'fire_none'))
+        end
+        local reset=w:scrollTo('reset_rules');st=w:draw()
+        local resetY=reset.y+st.scroll
+        check(resetY>fireY,'map actions follow the fire action')
+        local restart=st.controls.restart
+        check(restart and restart.y==reset.y and math.abs(restart.x-(reset.x+reset.w)-8)<.01,
+            'map actions sit together on a separate row')
+        check(shows('session_map') and shows('reset_rules') and shows('restart'),'map action labels fit in '..language)
+        local field=w:scrollTo('announcement_field');st=w:draw()
+        local send=st.controls.announcement_send
+        check(send and send.y==field.y and field.x+field.w<send.x,'announcement composer stays on one line')
+        check(field.y+st.scroll>resetY and shows('announcement_help'),'announcement and help follow the map group')
+        e.OSP.ViewMode.set('single');w:tick();w:scrollTo('reset_rules');st=w:draw()
+        check(st.viewMode=='single' and st.controls.restart and not st.controls.announcement_field and not st.controls.announcement_send,
+            'solo includes map controls and omits announcement')
+    end
+end
+
+-- Tools uses the same compact controls at each supported width, language and scope.
+for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
+    for _,language in ipairs({'en','pt','es'}) do
+        local w=world(unpack(size));local e=w.api;w.capturePaint=true
+        w.reg['savegame.mod.osp_beta.language']=language
+        e.OSP.UI.open(true);e.OSP.UI.selectTab('tools')
+        for _,scope in ipairs({'solo','global','player'}) do
+            e.OSP.ViewMode.set(scope=='solo' and 'single' or 'multi');w:tick()
+            if scope~='solo' then w:clickControl('tool_mode_'..scope) end
+            local st=w:draw();local c=st.controls
+            local searchField,clear,actions=c.tools_search,c.tools_search_clear,c.tools_actions
+            eq(searchField.y,clear.y,'search and clear share a row')
+            eq(searchField.y,actions.y,'group actions sit beside search')
+            check(searchField.x+searchField.w<clear.x and clear.x+clear.w<actions.x,'search row controls do not overlap')
+            eq(c.filter_all.y,c.filter_vanilla.y);eq(c.filter_all.y,c.filter_mod.y)
+            check(c.filter_all.y>searchField.y,'categories are below search')
+            eq(c.tool_mode_player~=nil,scope~='solo','scope selector belongs to multiplayer')
+            eq(c.tool_player_next~=nil,scope=='player','target selector belongs to player scope')
+            if scope=='player' then check(c.tool_player_next.y<searchField.y,'target selector is above search') end
+            local total=#e.shared.osp.tools
+            local description=scope=='solo' and 'tools_solo_description' or scope=='global' and 'global_description' or 'player_tools_saved'
+            local shown={};for _,paint in ipairs(w.paints) do if paint.kind=='text' then shown[paint.text]=paint end end
+            for _,key in ipairs({'tools_title_short','tools_search','tools_group_actions',description}) do
+                check(shown[e.OSP.L(key)]~=nil,'complete Tools caption in '..language..': '..key)
+            end
+            local resultCount=shown[e.OSP.L('tools_results',total,total)]
+            check(resultCount and resultCount.y<searchField.y and resultCount.x==actions.x+actions.w,'count sits at the right edge of the header')
+            w:scrollTo('tool_gun')
+            st=w:draw();c=st.controls
+            local rowY=c.tool_gun.y-st.layout.oy-st.layout.contentY+st.scroll
+            local oldFirstRowY=208+(scope=='solo' and 0 or scope=='global' and 44 or 86)
+            check(rowY<oldFirstRowY,'first-page tools are reachable and begin earlier')
+        end
+    end
+end
+
 -- Category and result action rows coexist; each dispatches its own frozen IDs.
 for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
  for _,language in ipairs({'en','pt'}) do
@@ -1240,6 +1402,52 @@ do
     own.fly=false;local n=#w.flightReports;w.now=w.now+1;w:tick();eq(#w.flightReports,n)
 end
 
+-- Players keeps long names, Role labels and paging within the roster, with
+-- the same target active when the user browses another page.
+for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
+    for _,language in ipairs({'en','pt','es'}) do
+        local w=world(unpack(size));local e=w.api;w.capturePaint=true
+        w.reg['savegame.mod.osp_beta.language']=language
+        local roster=e.shared.osp.players
+        local guest=table.remove(roster)
+        guest.health=.73
+        e.IsMultiplayer=function() return true end
+        w:tick('p');local st=w:draw()
+        check(st.controls.player_11 and st.controls.group_scope,'online host alone keeps roster and scope')
+        check(not st.controls.players_prev and not st.controls.players_next,'one page uses no roster pager')
+        roster[2]=guest
+        for i=3,12 do roster[i]={id=23+i,name='Player '..i,health=1,profileChallenge=i,profileReady=true} end
+        st=w:draw();local c=st.controls;local first,second=c.player_11,c.player_23
+        local sideBySide=st.layout.contentW<650
+        if sideBySide then
+            eq(first.y,second.y,'narrow roster shares a row')
+            check(first.x+first.w<second.x,'narrow roster cards do not overlap')
+            check(c.players_next.y<first.y,'narrow pager sits above the cards')
+        else
+            eq(first.x,second.x,'wide roster stays in its own column')
+            check(c.players_next.y>second.y,'wide pager sits below its cards')
+        end
+        local rosterRight=sideBySide and second.x+second.w or first.x+first.w
+        check(c.players_next.x+c.players_next.w<=rosterRight+.01,'pager never leaves the roster width')
+        local roleShown=false
+        for _,paint in ipairs(w.paints) do
+            if paint.kind=='text' and paint.text==e.OSP.L('role_guest') and paint.y==second.y+24 and paint.x==second.x+10 then roleShown=true end
+        end
+        check(roleShown,'long player name leaves the Role readable in '..language)
+        w:clickControl('player_23');st=w:draw();eq(st.selected,23,'selecting a card updates the target')
+        local health=e.OSP.L('health',73)..'  ·  '..e.OSP.L('role_guest')
+        check(table.concat(w.texts,'|'):find(health,1,true)~=nil,'target summary updates with the new health and Role')
+        w:clickControl('players_next');st=w:draw();eq(st.selected,23,'paging preserves the selected target')
+        check(not st.controls.player_23,'second roster page displays other players')
+        local heal=w:scrollTo('player_action_heal');st=w:draw()
+        if sideBySide then check(heal.y+st.scroll-st.layout.oy-st.layout.contentY<240,'narrow layout brings the first action within one short scroll') end
+        w:clickControl('player_action_heal');eq(w.sent[#w.sent].args[3],23,'actions still target the selected player after paging');w:ack()
+        e.IsMultiplayer=function() return false end;w:tick();st=w:draw()
+        eq(st.viewMode,'single');check(not st.controls.group_scope and not st.controls.player_11 and not st.controls.players_next,'solo omits roster, pager and scope')
+        check(table.concat(w.texts,'|'):find(e.OSP.L('player_solo_title'),1,true)~=nil,'solo keeps its own title')
+    end
+end
+
 -- The presentation adapts to the native session, not the participant count.
 for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
  for _,language in ipairs({"en","pt"}) do
@@ -1556,8 +1764,10 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     check(action and config and action.y==config.y,'strength action and settings stay on the same row')
     local ammo=w:scrollTo('player_action_ammo')
     check(ammo~=nil,'Infinite ammo sits beside or below Super strength')
-    if ammo.x>action.x then eq(ammo.y,action.y,'paired abilities share a row')
-    else check(ammo.y>=action.y+37,'stacked abilities do not overlap') end
+    local actionY=action.y+st.scroll
+    local ammoY=ammo.y+e.OSP.UI.getState().scroll
+    if ammo.x>action.x then eq(ammoY,actionY,'paired abilities share a row')
+    else check(ammoY>=actionY+37,'stacked abilities do not overlap') end
     w:clickControl('player_action_strength')
     local args=w.sent[#w.sent].args;eq(args[2],'strength');eq(args[3],11)
     eq(args[4].expected,false);eq(args[4].value,true,'button sends a guarded state toggle')
@@ -2119,5 +2329,73 @@ for _,language in ipairs({'en','pt'}) do
         eq(selfUI.sent[#selfUI.sent].args[2],'tool');eq(selfUI.sent[#selfUI.sent].args[3],23)
         eq(selfUI.sent[#selfUI.sent].args[4].enabled,false,'Self can pause its existing exception')
     end
+end
+do
+    local w=world(640,480)
+    local e=w.api
+    w.reg['savegame.mod.osp_beta.language']='es'
+    w:tick('p');w:draw()
+    check(table.concat(w.texts,'|'):find('Buscar acciones',1,true),'Spanish search caption fits the narrow header')
+    w.reg['savegame.mod.osp_beta.language']='en'
+    w:clickControl('tab_permissions');w:clickControl('permission_view_expand')
+    w:clickControl('role_create_custom');w:clickControl('permission_view_close')
+    local draft=e.OSP.PermissionUI.getState().draft.name
+    w:clickControl('tab_players');w:clickControl('action_search_open')
+    for key in ('manage'):gmatch('.') do w:tick(key) end
+    w.capturePaint=true
+    w:tick('enter');w:draw()
+    local st=w:draw()
+    eq(st.tab,'permissions')
+    local resume=assert(st.controls.permission_view_resume)
+    local highlighted=false
+    for _,paint in ipairs(w.paints) do
+        if paint.kind=='rect' and paint.x==resume.x and paint.y==resume.y and paint.w==resume.w and paint.h==2 then
+            highlighted=true
+        end
+    end
+    check(highlighted,'Manage roles highlights the draft control')
+    eq(e.OSP.PermissionUI.getState().draft.name,draft,'search preserves the draft')
+    eq(#w.sent,0,'search sends no command')
+end
+for _,case in ipairs({{640,480,'pt','incendios'},{1024,768,'es','incendios'},{1920,1080,'en','fires'}}) do
+    local w=world(case[1],case[2])
+    w.reg['savegame.mod.osp_beta.language']=case[3]
+    w:tick('p')
+    w:clickControl('action_search_open')
+    for key in case[4]:gmatch('.') do w:tick(key) end
+    local results=w:draw()
+    check(results.controls.action_search_result_1,'localized search finds Clear fires')
+    eq(results.controls.action_search_result_2,nil,'search narrows to matching action')
+    w:tick('enter')
+    w:draw()
+    local after=w:draw()
+    eq(after.tab,'session')
+    check(after.controls.clear_fire and not after.controls.clear_fire.disabled,'destination is reachable')
+    eq(#w.sent,0,'navigating to a gameplay action never executes it')
+    w.api.OSP.Navigation.setVisible('session',false)
+    w:clickControl('action_search_open')
+    for key in case[4]:gmatch('.') do w:tick(key) end
+    eq(w:draw().controls.action_search_result_1,nil,'hidden tabs are excluded')
+    w:tick('esc')
+    check(w:draw().controls.action_search_open,'Escape returns to the panel')
+end
+do
+    local w=world(1920,1080)
+    w:tick('p');w:clickControl('tab_tools');w:clickControl('tool_mode_role')
+    w:clickControl('role_tool_gun');w:clickControl('role_tool_gun_option_enabled')
+    eq(#w.sent,0,'first release requires confirmation for the session-wide change')
+    check(w:draw().confirm.message:find('Other players',1,true),'confirmation explains the exclusive restriction')
+    w:clickControl('confirm_accept')
+    local args=w.sent[#w.sent].args
+    eq(args[2],'role_tool_policy');eq(args[4].role,'guest');eq(args[4].id,'gun');eq(args[4].mode,'enabled')
+    w.api.client.ospResult(true,'ok',{},args[5])
+    local state=w.api.shared.osp
+    state.templates=w.api.OSP.Permissions.list({})
+    state.roleTools={guest={gun='enabled'}}
+    w:scrollTo('role_tool_gun')
+    check(table.concat(w.texts,'|'):find('Allowed roles: Guest',1,true),'Role editor lists the tool releases')
+    w:clickControl('role_tool_gun');w:clickControl('role_tool_gun_option_default')
+    eq(#w.sent,1,'removing the last release requires confirmation')
+    check(w:draw().confirm.message:find('last role release',1,true),'confirmation explains restoration after the last release')
 end
 print('PASS client interaction, viewport and translation contracts: '..assertions..' assertions (mock UI)')

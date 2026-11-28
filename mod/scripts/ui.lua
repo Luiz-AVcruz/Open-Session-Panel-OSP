@@ -7,7 +7,7 @@ function OSP.installClient()
     local ROOT="savegame.mod.osp_beta."
     local menu,tab,selected=false,"players",nil
     local selectedJoin,selectedHost=nil,nil
-    local toolMode,filter="global","all"
+    local toolMode,filter,toolRole="global","all","guest"
     local tipKey,tipSince,tooltip=nil,nil,nil
     local function resetTooltip() tipKey=nil;tipSince=nil;tooltip=nil end
     local toolsPopup=nil
@@ -21,7 +21,7 @@ function OSP.installClient()
     local collectiveActorJoin=nil
     local shortcuts=OSP.Shortcuts
     local shortcutRequest,shortcutNotice,shortcutUntil=nil,nil,0
-    local search={tools=OSP.ToolSearch,activity=OSP.Activity.new()}
+    local search={tools=OSP.ToolSearch,activity=OSP.Activity.new(),actions={input=OSP.SearchInput.new(),index=1}}
     local movementSettings=nil
     local pages={players=1,tools=1,activity=1}
     local scroll,maxScroll,bodyHovered=0,0,false
@@ -131,6 +131,9 @@ function OSP.installClient()
         return host() or admin() and allowed("tool_conflict_mode",0,{id=id,mode="attempt"})
     end
     local function permittedControl(id)
+        if id=="tool_mode_role" or id=="tool_role_select" or id=="role_tool_scope" or id:match("^role_tool_") then
+            return not solo() and allowed("tool_policy",0)
+        end
         if id=="effects_on_load_on" or id=="effects_on_load_off" or id=="collective_future_on" or id=="collective_future_off" then return host() and not pending end
         if id:match("^group_") then
             if id=="group_popup_close" then return true end
@@ -146,6 +149,7 @@ function OSP.installClient()
         end
         if id:match("^permission_view_") or id:match("^permission_group_") then return rolesAccess() end
         if id=="tab_permissions" or id:match("^permission_") or id:match("^role_") then return rolesAccess() and (not pending or id=="tab_permissions") end
+        if id=="go_back" then return allowed("go_back",me) end
         local target=selected or me
         local verb=id:match("^player_action_(.+)$")
         if verb then return allowed(verb,target) end
@@ -160,7 +164,7 @@ function OSP.installClient()
         if id=="ammo_settings" or id=="shortcut_ammo" or id=="shortcut_clear_ammo" then return allowed("ammo",target) end
         if id=="player_role_manage" then return rolesAccess() end
         if id=="reset_player" then return allowed("reset_player",target) end
-        if id=="restart" or id=="reset_rules" then return allowed(id,0) end
+        if id=="restart" or id=="reset_rules" or id=="clear_fire" then return allowed(id,0) end
         if id=="compatibility_choice_suspend" or id=="compatibility_choice_attempt" then
             local s=state();local own=findPlayer(me)
             return confirm and confirm.compatibility and s and s.profileHost==confirm.host
@@ -246,12 +250,14 @@ function OSP.installClient()
             shortcuts.cancel();OSP.PermissionUI.closeExpanded();OSP.PermissionUI.cancelInput();OSP.NumberInput.cancel()
             resetCollective()
             if not keepTarget and navigation.selectionMode()=="leave" then resetSelection() end
+            search.actions.jump=nil;search.actions.section=nil;search.actions.scrollTo=nil
             tab=t
         end
         if menu then navigation.rememberTab(t) end
     end
     local function setMenu(value)
         local changed=menu~=value
+        if not value then search.actions.open=nil;search.actions.jump=nil;search.actions.section=nil;search.actions.input.blur() end
         shortcuts.cancel();capturing=false;resetTooltip()
         if changed and value then
             local wanted=navigation.openingMode()=="players" and "players" or navigation.lastTab()
@@ -339,6 +345,10 @@ function OSP.installClient()
     local function inside(x,y,w,h,mx,my) return mx>=x and my>=y and mx<x+w and my<y+h end
     local function button(id,x,y,w,h,value,kind,disabled,modal)
         disabled=disabled or not permittedControl(id) or (dropdown~=nil and not dropdownDrawing and id~=dropdown.id) or ((confirm~=nil or movementSettings~=nil or toolsPopup~=nil or collectivePopup~=nil or permissionExpanded()) and not modal)
+        if search.actions.open and id~="close" and not id:match("^action_search") then disabled=true end
+        if search.actions.jump==id and clip then
+            search.actions.anchor=y
+        end
         local controlDisabled=disabled
         local hitEnabled=not disabled
         local visible=true
@@ -368,6 +378,9 @@ function OSP.installClient()
             rect(x,y,1,h,edge);rect(x+w-1,y,1,h,edge)
         end
         if kind=="active" then rect(x,y,3,h,C.accent) end
+        if search.actions.jump==id and GetTime()<search.actions.untilTime then
+            rect(x,y,w,2,C.accent);rect(x,y+h-2,w,2,C.accent)
+        end
         local textColor=controlDisabled and C.disabled or (kind=="danger" and C.danger or C.text)
         if kind=="recovery" then textColor={1,1,1,1} end
         label(x+10,y+(h-17)/2,value,17,textColor,w-20)
@@ -398,6 +411,7 @@ function OSP.installClient()
         end
     end
     local function numberField(id,x,y,w,h,value,minimum,maximum,decimals,onCommit,disabled,caption,modal,extra)
+        if search.actions.jump==id and clip then search.actions.anchor=y end
         local visible=not clip or x+w>clip.x and x<clip.x+clip.w and y+h>clip.y and y<clip.y+clip.h
         local pointerAllowed=not clip or inside(clip.x,clip.y,clip.w,clip.h,mouseX,mouseY)
         local originTab,originMode,originPopup=tab,viewMode,movementSettings
@@ -418,6 +432,9 @@ function OSP.installClient()
             consume=function() clickConsumed=true end,
             focus=function() typing=false;capturing=false;shortcuts.cancel();search.tools.blur();search.activity.search.blur();OSP.PermissionUI.cancelInput() end})
         UiPop()
+        if visible and search.actions.jump==id and GetTime()<search.actions.untilTime then
+            rect(x,y,w,2,C.accent);rect(x,y+h-2,w,2,C.accent)
+        end
         if geometry then
             local x0,y0,x1,y1=x,y,x+w,y+h
             if clip then x0=math.max(x0,clip.x);y0=math.max(y0,clip.y);x1=math.min(x1,clip.x+clip.w);y1=math.min(y1,clip.y+clip.h) end
@@ -680,39 +697,70 @@ function OSP.installClient()
     end
     local function drawPlayers()
         local w=layout.contentW;local list=roster();local p=selectedPlayer()
-        title(T(solo() and "player_solo_title" or "players_title"),not solo() and T("player_count",#list) or nil)
-        if not solo() then
+        local isSolo=solo()
+        local separator=isSolo and 42 or 62
+        if isSolo then
+            label(0,0,T("player_solo_title"),25,C.text,w,true)
+        else
+            local width=math.min(232,math.max(190,w*.42))
+            local own=findPlayer(me)
+            local showBack=own and own.canGoBack and allowed("go_back",me)
+            local backWidth=108
+            local titleWidth=w-width-8-(showBack and backWidth+8 or 0)
+            label(0,0,T("players"),25,C.text,titleWidth,true)
+            label(0,33,T("player_count",#list),15,C.muted,titleWidth)
+            if showBack and button("go_back",w-width-backWidth-8,13,backWidth,36,T("go_back"),"outlined",
+                pending~=nil or own.health<=0) then
+                command("go_back",me)
+            end
             local items={{id="player",label=T("group_scope_player")},{id="all",label=T("group_scope_all")},
                 {id="role",label=T("group_scope_role")},{id="manual",label=T("group_scope_manual")}}
-            local width=math.min(232,math.max(190,w*.42))
             dropdownField("group_scope",w-width,13,width,36,items,collectiveScope,false,function(id)
                 collectiveScope=id;collectivePage=1
             end,false)
-            if collectiveScope~="player" then return drawCollectivePlayers(w) end
         end
-        if not p then label(0,88,T("no_players"),18,C.muted,w);return 130 end
-        local two=not solo() and w>=650;local listW=two and math.min(250,math.floor(w*.31)) or w
+        rect(0,separator,w,1,C.line)
+        if not isSolo and collectiveScope~="player" then return drawCollectivePlayers(w) end
+        if not p then label(0,separator+12,T("no_players"),18,C.muted,w);return separator+54 end
+
+        local two=not isSolo and w>=650
+        local listW=two and math.min(250,math.floor(w*.31)) or w
         local ax=two and listW+24 or 0;local aw=two and w-ax or w
-        local rows=two and math.max(2,math.min(5,math.floor((layout.contentH-155)/48))) or 2
-        local listBottom=solo() and 0 or 94+rows*48+40
-        if not solo() then
-            label(0,78,T("select_player"),14,C.muted,listW,true)
-            local pageNum=math.max(1,math.min(math.max(1,math.ceil(#list/rows)),pages.players));pages.players=pageNum
-            for i=1,rows do local player=list[(pageNum-1)*rows+i]
-                if player then
-                    local role=roleLabel(player)
-                    local suffix="  ·  "..role
-                    if button("player_"..player.id,0,102+(i-1)*48,listW,40,utf8clip(player.name,15)..suffix,
-                        player.id==p.id and "active" or "plain",false) then selectPlayer(player.id) end
-                end
+        local top=separator+10
+        local listBottom=0
+        if not isSolo then
+            local perPage=two and math.max(2,math.min(5,math.floor((layout.contentH-155)/48))) or 2
+            local last=math.max(1,math.ceil(#list/perPage))
+            local pageNum=math.max(1,math.min(last,pages.players));pages.players=pageNum
+            local function rosterPager(x,y,width)
+                label(x,y+7,T("page_count",pageNum,last),14,C.muted,width-78)
+                if button("players_prev",x+width-72,y,32,30,"<","plain",pageNum<=1) then pages.players=pageNum-1 end
+                if button("players_next",x+width-32,y,32,30,">","plain",pageNum>=last) then pages.players=pageNum+1 end
             end
-            if #list>rows then page("players",#list,rows,0,102+rows*48) end
+            local inlinePager=not two and last>1
+            label(0,top+(inlinePager and 7 or 0),T("select_player"),14,C.muted,listW-(inlinePager and 184 or 0),true)
+            if inlinePager then rosterPager(listW-176,top,176) end
+            local startY=top+(inlinePager and 36 or 21)
+            local visibleCount=math.min(perPage,#list-(pageNum-1)*perPage)
+            local itemW=two and listW or (listW-8)/2
+            for i=1,visibleCount do
+                local player=list[(pageNum-1)*perPage+i]
+                local x=two and 0 or (i-1)*(itemW+8)
+                local y=startY+(two and (i-1)*48 or 0)
+                if button("player_"..player.id,x,y,itemW,42,"",player.id==selected and "active" or "plain",false) then
+                    selectPlayer(player.id);p=player
+                end
+                label(x+10,y+5,player.name,16,C.text,itemW-20,player.id==selected)
+                label(x+10,y+24,roleLabel(player),12,C.muted,itemW-20)
+            end
+            listBottom=startY+(two and (visibleCount-1)*48 or 0)+42
+            if two and last>1 then rosterPager(0,listBottom+6,listW);listBottom=listBottom+36 end
+            if not two then top=listBottom+10 end
         end
-        local top=solo() and 78 or two and 82 or listBottom+8
         label(ax,top,p.name,22,C.text,aw,true)
         local life=math.floor((p.health or 0)*100+0.5)
-        label(ax,top+31,T("health",life)..(solo() and "" or "  ·  "..roleLabel(p)),15,C.muted,aw)
-        label(ax,top+53,T(host() and "player_options_saved" or p.id==me and "player_self_off_saved" or "tip_temporary"),12,C.muted,aw)
+        label(ax,top+26,T("health",life)..(isSolo and "" or "  ·  "..roleLabel(p)),15,C.muted,aw)
+        label(ax,top+45,T(host() and "player_options_saved" or p.id==me and "player_self_off_saved" or "tip_temporary"),12,C.muted,aw)
         local blocked=p.host and not host();local waiting=(host() or p.id==me) and p.profileReady==false;local gap=8
         local cols=aw>=400 and 2 or 1;local bw=(aw-gap*(cols-1))/cols
         local buttons={
@@ -724,7 +772,7 @@ function OSP.installClient()
         if solo() then
             for i=#buttons,1,-1 do if buttons[i][2]=="goto" or buttons[i][2]=="bring" then table.remove(buttons,i) end end
         end
-        local by=top+82
+        local by=top+65
         for i,item in ipairs(buttons) do
             local x=ax+((i-1)%cols)*(bw+gap);local y=by+math.floor((i-1)/cols)*43
             local verb=item[2];local cap=T(verb=="god" and "god_short" or item[1])
@@ -927,42 +975,95 @@ function OSP.installClient()
         return OSP.PermissionUI.draw(permissionAPI(roster(),false),state() and state().templates,nil,layout.contentW)
     end
     local function drawSession()
-        local w=layout.contentW;local s=state();local rules=s and s.rules or {}
-        title(T("session_rules"),T("session_subtitle"))
+        local w=math.min(layout.contentW,880)
+        local s=state();local rules=s and s.rules or {}
+        label(0,0,T("session_rules"),25,C.text,w,true)
+        label(0,30,T("session_subtitle"),15,C.muted,w)
+
         local rows={{"time","time_scale",1,.1,.1,2},{"rain","rain",0,.1,0,1},{"fog","fog",100,50,10,1000}}
-        local y=78
-        for _,r in ipairs(rows) do
+        local cardY,pad,rowHeight=55,12,42
+        local captionHeight=24
+        local gap,stepW,columnGap=4,34,16
+        local right=w-pad
+        local columnW=(right-pad-(#rows-1)*columnGap)/#rows
+        local inline=columnW>=252
+        local groupW=inline and columnW or 266
+        local fieldW=groupW-2*(gap+stepW)
+        local firstY=cardY+pad
+        local regenY=firstY+(inline and captionHeight+46 or #rows*rowHeight)
+        local fireY=inline and regenY or regenY+rowHeight
+        local cardHeight=fireY+34+pad-cardY
+        rect(0,cardY,w,cardHeight,C.side)
+        for i,r in ipairs(rows) do
+            local stepperX=inline and pad+(i-1)*(groupW+columnGap) or right-groupW
+            local y=firstY+(inline and captionHeight or (i-1)*rowHeight)
             local v=rules[r[1]];local shown=v==nil and T("map_default") or tostring(v)..(r[1]=="time" and "×" or r[1]=="fog" and " m" or "")
-            label(0,y+9,T(r[2]),17,C.text,math.max(100,w-340))
-            numberField("rule_"..r[1].."_value",w-310,y,190,34,v==nil and r[3] or v,r[5],r[6],r[1]=="fog" and 0 or 2,
+            if inline then
+                label(stepperX,y-captionHeight,T(r[2]),17,C.text,groupW)
+            else
+                label(pad,y+9,T(r[2]),17,C.text,stepperX-pad-12)
+            end
+            numberField("rule_"..r[1].."_value",stepperX+stepW+gap,y,fieldW,34,v==nil and r[3] or v,r[5],r[6],r[1]=="fog" and 0 or 2,
                 function(value) command("rule",0,{key=r[1],value=value}) end,false,shown,false,{unset=v==nil})
             for _,d in ipairs({-1,1}) do
                 local id="rule_"..r[1]..(d<0 and "_down" or "_up")
-                if button(id,w-(d<0 and 104 or 50),y,48,34,d<0 and "-" or "+","plain",false) then
+                if button(id,d<0 and stepperX or stepperX+groupW-stepW,y,stepW,34,d<0 and "−" or "+","outlined",false) then
                     local nextValue=math.max(r[5],math.min(r[6],(v==nil and r[3] or v)+d*r[4]))
                     command("rule",0,{key=r[1],value=math.floor(nextValue*100+.5)/100})
                 end
             end
-            rect(0,y+43,w,1,C.line);y=y+54
         end
-        label(0,y+8,T("regeneration"),17,C.text,math.max(100,w-350))
-        label(w-330,y+8,rules.regen==nil and T("map_default") or T(rules.regen and "on" or "off"),16,C.muted,168)
-        if button("regen_on",w-150,y,72,34,T("on_short"),rules.regen==true and "active" or "plain",false) then command("rule",0,{key="regen",value=true}) end
-        if button("regen_off",w-72,y,72,34,T("off_short"),rules.regen==false and "active" or "plain",false) then command("rule",0,{key="regen",value=false}) end
-        y=y+51
-        local bw=math.min(300,(w-10)/2)
-        if button("reset_rules",0,y,bw,38,T("reset_rules"),"plain",false) then command("reset_rules",0) end
-        if allowed("restart",0) and button("restart",bw+10,y,bw,38,T("restart"),"danger",false) then ask("restart",0,nil,T("confirm_restart")) end
-        y=y+58
+        local y=regenY
+        local actionW=inline and (right-pad-columnGap)/2 or right-pad
+        local controlW=inline and math.min(208,actionW-210) or 208
+        local labelW=actionW-controlW-12
+        local regenX=pad+actionW-controlW
+        local fireX=right-controlW
+        rect(pad,y-(inline and 6 or 4),right-pad,1,C.line)
+        if inline then
+            rect(pad+actionW+columnGap/2,y,1,34,C.line)
+        end
+        if rules.regen==nil then
+            label(pad,y,T("regeneration"),17,C.text,labelW)
+            label(pad,y+18,T("map_default"),14,C.muted,labelW)
+        else
+            label(pad,y+9,T("regeneration"),17,C.text,labelW)
+        end
+        local toggleW=(controlW-gap)/2
+        if button("regen_on",regenX,y,toggleW,34,T("on_short"),rules.regen==true and "active" or "outlined",false) then command("rule",0,{key="regen",value=true}) end
+        if button("regen_off",regenX+toggleW+gap,y,toggleW,34,T("off_short"),rules.regen==false and "active" or "outlined",false) then command("rule",0,{key="regen",value=false}) end
+
+        label(right-actionW,fireY+9,T("fire_heading"),17,C.text,labelW)
+        if button("clear_fire",fireX,fireY,controlW,34,T("clear_fire"),"outlined",false) then
+            command("clear_fire",0)
+        end
+
+        y=cardY+cardHeight+10
+        local canRestart=allowed("restart",0)
+        local restartW=160
+        local resetRight=canRestart and w-restartW-8 or w
+        local resetW=math.min(270,resetRight-78)
+        label(0,y+9,T("session_map"),17,C.text,resetRight-resetW-8,true)
+        if button("reset_rules",resetRight-resetW,y,resetW,34,T("reset_rules"),"outlined",false) then command("reset_rules",0) end
+        if canRestart and button("restart",w-restartW,y,restartW,34,T("restart"),"danger",false) then ask("restart",0,nil,T("confirm_restart")) end
+        y=y+46
         if solo() then return y end
-        label(0,y,T("announcement"),20,C.text,w,true);y=y+31
-        local fieldW=math.max(120,w-160)
-        if button("announcement_field",0,y,fieldW,38,draft~="" and draft..(typing and "_" or "") or T("type_announcement"),typing and "active" or "plain",false) then typing=true;capturing=false;InputClear() end
-        if button("announcement_send",fieldW+10,y,150,38,T("send_short"),"active",false) then
+
+        rect(0,y,w,1,C.line);y=y+12
+        label(0,y,T("announcement"),20,C.text,w,true)
+        local helpBeside=w>=480
+        if helpBeside then
+            UiPush();UiTranslate(w,y+5);UiAlign("right top");UiFont("regular.ttf",14)
+            UiTextDisableWildcards(true);rgb(C.muted);UiText(T("announcement_help"));UiPop()
+        end
+        y=y+28
+        local sendW=116;local messageW=w-sendW-8
+        if button("announcement_field",0,y,messageW,34,draft~="" and draft..(typing and "_" or "") or T("type_announcement"),typing and "active" or "outlined",false) then typing=true;capturing=false;InputClear() end
+        if button("announcement_send",messageW+8,y,sendW,34,T("send_short"),draft~="" and "active" or "outlined",false) then
             if #draft==0 then setStatus(T("announcement_empty")) elseif command("announce",0,draft) then draft="";typing=false end
         end
-        label(0,y+48,T("announcement_help"),14,C.muted,w)
-        return y+78
+        if not helpBeside then label(0,y+40,T("announcement_help"),14,C.muted,w) end
+        return y+(helpBeside and 42 or 63)
     end
     local function toolName(tool)
         if tool.nameKey and GetTranslatedStringByKey then
@@ -1002,6 +1103,8 @@ function OSP.installClient()
         return n
     end
     local function toolChoice(p,tool)
+        local effective=p.toolStates and p.toolStates[tool.id]
+        if effective then return effective.enabled end
         if tool.policy=="disabled" then
             if not p.toolGrants or p.toolGrants[tool.id]~=true then return false end
             if p.toolRules and p.toolRules[tool.id]~=nil then return p.toolRules[tool.id] end
@@ -1062,12 +1165,45 @@ function OSP.installClient()
     local function drawTools()
         local w=layout.contentW;local items,counts=filteredTools();local p=selectedPlayer()
         if solo() then toolMode="global" elseif not allowed("tool_policy",0) then toolMode="player" end
-        title(T("tools_title_short"),solo() and T("tools_solo_description") or T(toolMode=="global" and "global_description" or host() and "player_tools_saved" or "selected_only"))
-        local y=77;local bw=math.min(230,(w-8)/2)
+        local description=solo() and "tools_solo_description" or toolMode=="global" and "global_description"
+            or toolMode=="role" and "tool_role_description" or host() and "player_tools_saved" or "selected_only"
+        label(0,0,T("tools_title_short"),25,C.text,w-300,true)
+        label(0,33,T(description),15,C.muted,w)
+        rect(0,62,w,1,C.line)
+        local y=77
+        local canRole=not solo() and allowed("tool_policy",0)
+        local bw=math.min(230,(w-(canRole and 16 or 8))/(canRole and 3 or 2))
         if not solo() then
             if button("tool_mode_global",0,y,bw,34,T("global_rules"),toolMode=="global" and "active" or "plain",not allowed("tool_policy",0)) then toolMode="global";pages.tools=1 end
             if button("tool_mode_player",bw+8,y,bw,34,T("player_rules"),toolMode=="player" and "active" or "plain",false) then toolMode="player";pages.tools=1 end
+            if canRole and button("tool_mode_role",2*(bw+8),y,bw,34,T("tool_mode_role"),toolMode=="role" and "active" or "plain",false) then
+                toolMode="role";pages.tools=1;scroll=0
+            end
             y=y+44
+        end
+        if toolMode=="role" then
+            local s=state()
+            local roles=OSP.Permissions.list({})
+            if s and s.templates and #s.templates>0 then roles=s.templates end
+            local options,found={},false
+            for _,role in ipairs(roles) do
+                options[#options+1]={id=role.id,label=OSP.Permissions.name(role)}
+                if role.id==toolRole then found=true end
+            end
+            if not found then toolRole=options[1].id end
+            label(0,y,T("role_select_label"),14,C.muted,w)
+            dropdownField("tool_role_select",0,y+20,w,34,options,toolRole,false,function(id)
+                toolRole=id;pages.tools=1;scroll=0
+            end,false)
+            y=y+62
+            label(0,y,T("tool_role_exception_scope"),14,C.muted,w)
+            local scoped=s and s.scopedRoleToolExceptions==true
+            dropdownField("role_tool_scope",0,y+20,w,34,{
+                {id="player",label=T("tool_scope_player")},{id="role",label=T("tool_scope_role")},
+            },scoped and "role" or "player",pending~=nil,function(id)
+                if scoped~=(id=="role") then command("role_tool_exception_scope",0,id=="role") end
+            end,false)
+            y=y+62
         end
         if toolMode=="player" then
             local list=roster();local index=1
@@ -1077,17 +1213,6 @@ function OSP.installClient()
             if button("tool_player_next",w-54,y,48,32,">","plain",index>=#list) then selectPlayer(list[index+1].id) end
             y=y+42
         end
-        if button("tools_search",0,y,w-48,34,search.tools.query~="" and search.tools.query..(search.tools.focused and "_" or "") or T("tools_search"),search.tools.focused and "active" or "plain",false) then
-            search.tools.focused=true;typing=false;capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
-        end
-        if button("tools_search_clear",w-40,y,40,34,"X","plain",search.tools.query=="") then search.tools.clear();pages.tools=1;scroll=0 end
-        y=y+44
-        local fw=(w-16)/3
-        for i,c in ipairs({{"all","filter_all"},{"vanilla","filter_vanilla"},{"mod","filter_mod"}}) do
-            if button("filter_"..c[1],(i-1)*(fw+8),y,fw,32,T(c[2]).." ("..counts[c[1]]..")",filter==c[1] and "active" or "plain",false) then filter=c[1];pages.tools=1;scroll=0 end
-        end
-        y=y+42
-        label(0,y+8,T("tools_results",#items,counts[filter]),14,C.muted,w-175)
         local function openActions(tool)
             local ids={};for _,item in ipairs(tool and {tool} or items) do ids[#ids+1]=item.id end
             local categoryIds={}
@@ -1097,8 +1222,27 @@ function OSP.installClient()
             toolsPopup={ids=tool and ids or categoryIds,resultIds=ids,category=filter,query=search.tools.query,mode=toolMode,player=p and p.id,challenge=p and p.profileChallenge,tool=tool and OSP.copy(tool)}
             search.tools.blur()
         end
-        if button("tools_actions",w-165,y,165,34,T("tools_group_actions"),"plain",counts[filter]==0) then openActions() end
-        y=y+44
+        local gap,clearW,actionsW=8,40,190
+        local searchW=toolMode=="role" and w-clearW-gap or w-clearW-actionsW-2*gap
+        local searchCaption=search.tools.query~="" and search.tools.query or T("tools_search")
+        if button("tools_search",0,y,searchW,34,searchCaption..(search.tools.focused and "_" or ""),
+            search.tools.focused and "active" or "outlined",false) then
+            search.tools.focused=true;typing=false;capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
+        end
+        if button("tools_search_clear",searchW+gap,y,clearW,34,"X","plain",search.tools.query=="") then
+            search.tools.clear();pages.tools=1;scroll=0;items,counts=filteredTools()
+        end
+        if toolMode~="role" and button("tools_actions",w-actionsW,y,actionsW,34,T("tools_group_actions"),"plain",counts[filter]==0) then openActions() end
+        y=y+42
+        local fw=(w-2*gap)/3
+        for i,c in ipairs({{"all","filter_all"},{"vanilla","filter_vanilla"},{"mod","filter_mod"}}) do
+            if button("filter_"..c[1],(i-1)*(fw+gap),y,fw,32,T(c[2]).." ("..counts[c[1]]..")",filter==c[1] and "active" or "plain",false) then
+                filter=c[1];pages.tools=1;scroll=0;items,counts=filteredTools()
+            end
+        end
+        y=y+40
+        UiPush();UiTranslate(w,9);UiAlign("right top");UiFont("regular.ttf",14)
+        UiTextDisableWildcards(true);rgb(C.muted);UiText(T("tools_results",#items,counts[filter]));UiPop()
         if #items==0 then label(0,y,T(counts.all==0 and "no_tools" or "tools_no_match"),17,C.muted,w);return y+44 end
         local per=math.min(8,math.max(1,math.floor((layout.contentH-y-46)/45)))
         local pg=math.max(1,math.min(math.ceil(#items/per),pages.tools));pages.tools=pg
@@ -1107,44 +1251,81 @@ function OSP.installClient()
             local tool=items[(pg-1)*per+row]
             if tool then
                 local ry=y+(row-1)*45;local policy=tool.policy or "default"
-                local exception=p and p.toolGrants and p.toolGrants[tool.id]==true
-                local canGrant=p and allowed("tool_policy",0) and allowed("tool",p.id)
-                local locked=policy=="disabled" and toolMode=="player" and not exception and not canGrant
-                local enabled=false
-                if p then
-                    if policy=="disabled" or toolConflict(p,tool.id) then enabled=toolChoice(p,tool)
-                    else enabled=IsToolEnabled(tool.id,p.id) end
+                if toolMode=="role" then
+                    local role,id=toolRole,tool.id
+                    local s=state()
+                    local entries=s.roleTools and s.roleTools[role]
+                    local mode=entries and entries[id] or "default"
+                    local releases={}
+                    for _,candidate in ipairs(s.templates or {}) do
+                        local rules=s.roleTools and s.roleTools[candidate.id]
+                        if rules and rules[id]=="enabled" then releases[#releases+1]=OSP.Permissions.name(candidate) end
+                    end
+                    local selectorW=math.min(174,w*.44)
+                    local textW=w-selectorW-12
+                    label(0,ry+(#releases>0 and 3 or 12),toolName(tool),17,C.text,textW)
+                    if #releases>0 then
+                        label(0,ry+24,T("tool_role_releases",table.concat(releases,", ")),13,C.muted,textW)
+                    end
+                    dropdownField("role_tool_"..id,w-selectorW,ry+3,selectorW,34,{
+                        {id="default",label=T(#releases>0 and "tool_role_no_release" or "tool_role_inherit")},{id="enabled",label=T("tool_role_allow")},
+                        {id="disabled",label=T("policy_disabled")},
+                    },mode,pending~=nil,function(value)
+                        if value==mode then return end
+                        local arg={role=role,id=id,mode=value,previous=mode,releases=#releases}
+                        local confirmation
+                        if value=="enabled" and #releases==0 then confirmation="confirm_role_tool_first"
+                        elseif mode=="enabled" and #releases==1 then confirmation="confirm_role_tool_last"
+                        elseif value=="disabled" then confirmation="confirm_role_tool" end
+                        if confirmation then ask("role_tool_policy",0,arg,T(confirmation,toolName(tool)))
+                        else command("role_tool_policy",0,arg) end
+                    end,false)
+                else
+                    local effective=p and p.toolStates and p.toolStates[tool.id]
+                    local exception=p and p.toolGrants and p.toolGrants[tool.id]==true
+                    local canGrant=p and allowed("tool_policy",0) and allowed("tool",p.id)
+                    local restricted=effective and effective.locked or not effective and policy=="disabled" and not exception
+                    local locked=toolMode=="player" and restricted and not canGrant
+                    local enabled=false
+                    if p then
+                        if effective or policy=="disabled" or toolConflict(p,tool.id) then enabled=toolChoice(p,tool)
+                        else enabled=IsToolEnabled(tool.id,p.id) end
+                    end
+                    local active=enabled
+                    if toolMode=="global" and not solo() then active=policy=="default" and IsToolEnabled(tool.id,me) or policy=="enabled" end
+                    local meta=locked and T("blocked_by_host") or toolMode=="global" and T("policy_"..policy) or T(enabled and "tool_enabled" or "tool_disabled")
+                    if solo() then meta=T(enabled and "tool_enabled" or "tool_disabled") end
+                    if toolMode=="player" and policy=="disabled" and exception and not toolConflict(p,tool.id) then
+                        meta=T(enabled and "tool_exception_enabled" or "tool_exception_paused")
+                    end
+                    if toolMode=="player" and p and p.toolStates then
+                        local source=effective and T("tool_source_"..effective.source) or T("map_default")
+                        meta=T(enabled and "tool_enabled" or "tool_disabled").." · "..source
+                    end
+                    local conflicts=toolConflictCount(tool.id)
+                    if toolMode=="global" and conflicts>0 then
+                        local denied=compatibility.deniedCount(tool)
+                        if denied>0 then
+                            meta=T(compatibility.mode(tool.id)=="attempt" and "tool_attempt_count" or "tool_use_block_count",denied)
+                        else meta=T("tool_inventory_conflict") end
+                    elseif toolMode=="player" and toolConflict(p,tool.id) then
+                        if toolChoice(p,tool)==false then
+                            meta=T(compatibility.mode(tool.id)=="attempt" and "tool_attempt" or "tool_use_block")
+                        else meta=T("tool_inventory_conflict") end
+                    end
+                    label(0,ry+3,toolName(tool),17,C.text,w-204)
+                    label(0,ry+24,meta,13,C.muted,w-204)
+                    if button("tool_"..tool.id,w-194,ry+3,144,34,T(active and "deactivate" or "activate"),active and "active" or "plain",not p or (toolMode=="global" and not allowed("tool_policy",0)) or (toolMode=="player" and (blocked or not allowed("tool",p.id) or locked and not enabled))) then
+                        if toolMode=="global" then
+                            local mode=active and "disabled" or "enabled"
+                            if active then ask("tool_policy",0,{id=tool.id,mode=mode},T("confirm_tool_global",toolName(tool)))
+                            else command("tool_policy",0,{id=tool.id,mode=mode}) end
+                        else command("tool",p.id,{id=tool.id,enabled=not enabled}) end
+                    end
+                    if button("tool_more_"..tool.id,w-40,ry+3,40,34,"...","plain",
+                        conflicts==0 and (toolMode=="global" and (not allowed("tool_policy",0) or not solo() and policy=="default")
+                            or toolMode~="global" and not allowed("tools_all",0))) then openActions(tool) end
                 end
-                local active=enabled
-                if toolMode=="global" and not solo() then active=policy=="default" and IsToolEnabled(tool.id,me) or policy=="enabled" end
-                local meta=locked and T("blocked_by_host") or toolMode=="global" and T("policy_"..policy) or T(enabled and "tool_enabled" or "tool_disabled")
-                if solo() then meta=T(enabled and "tool_enabled" or "tool_disabled") end
-                if toolMode=="player" and policy=="disabled" and exception and not toolConflict(p,tool.id) then
-                    meta=T(enabled and "tool_exception_enabled" or "tool_exception_paused")
-                end
-                local conflicts=toolConflictCount(tool.id)
-                if toolMode=="global" and conflicts>0 then
-                    local denied=compatibility.deniedCount(tool)
-                    if denied>0 then
-                        meta=T(compatibility.mode(tool.id)=="attempt" and "tool_attempt_count" or "tool_use_block_count",denied)
-                    else meta=T("tool_inventory_conflict") end
-                elseif toolMode=="player" and toolConflict(p,tool.id) then
-                    if toolChoice(p,tool)==false then
-                        meta=T(compatibility.mode(tool.id)=="attempt" and "tool_attempt" or "tool_use_block")
-                    else meta=T("tool_inventory_conflict") end
-                end
-                label(0,ry+3,toolName(tool),17,C.text,w-204)
-                label(0,ry+24,meta,13,C.muted,w-204)
-                if button("tool_"..tool.id,w-194,ry+3,144,34,T(active and "deactivate" or "activate"),active and "active" or "plain",not p or (toolMode=="global" and not allowed("tool_policy",0)) or (toolMode=="player" and (blocked or not allowed("tool",p.id) or locked and not enabled))) then
-                    if toolMode=="global" then
-                        local mode=active and "disabled" or "enabled"
-                        if active then ask("tool_policy",0,{id=tool.id,mode=mode},T("confirm_tool_global",toolName(tool)))
-                        else command("tool_policy",0,{id=tool.id,mode=mode}) end
-                    else command("tool",p.id,{id=tool.id,enabled=not enabled}) end
-                end
-                if button("tool_more_"..tool.id,w-40,ry+3,40,34,"...","plain",
-                    conflicts==0 and (toolMode=="global" and (not allowed("tool_policy",0) or not solo() and policy=="default")
-                        or toolMode~="global" and not allowed("tools_all",0))) then openActions(tool) end
                 rect(0,ry+44,w,1,C.line)
             end
         end
@@ -1152,39 +1333,41 @@ function OSP.installClient()
     end
     local function drawActivity()
         local w=layout.contentW;local s=state();local log=s and s.log or {}
-        title(T("activity_title"),T("activity_subtitle"))
-        local actionItems=OSP.Activity.actionOptions(log,search.activity.action,T)
-        local playerItems=OSP.Activity.playerOptions(log,search.activity.player,T)
-        local y=layout.contentH<240 and 69 or 74
+        label(0,0,T("activity_title"),25,C.text,w-170,true)
+        rect(0,40,w,1,C.line)
+        local gap=8;local orderW,clearW=154,156
+        local searchW=w-orderW-clearW-2*gap
+        local y=50
         local searchCaption=search.activity.search.query~="" and search.activity.search.query or T("activity_search")
-        if button("activity_search",0,y,w,34,searchCaption..(search.activity.search.focused and "_" or ""),
+        if button("activity_search",0,y,searchW,34,searchCaption..(search.activity.search.focused and "_" or ""),
             search.activity.search.focused and "active" or "outlined",false) then
             search.activity.search.focused=true;typing=false;capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
         end
-        y=y+39
-        label(0,y,T("activity_search_help"),13,C.muted,w);y=y+22
-        local gap=8;local fieldW=(w-gap)/2
+        local orderText=T(search.activity.order=="desc" and "activity_order_newest" or "activity_order_oldest")
+        if button("activity_order",searchW+gap,y,orderW,34,orderText,"plain",false) then
+            search.activity.toggleOrder();pages.activity=1;scroll=0
+        end
+        if button("activity_clear",w-clearW,y,clearW,34,T("activity_clear"),"plain",search.activity.isDefault()) then
+            search.activity.reset();pages.activity=1;scroll=0
+        end
+
+        local actionItems=OSP.Activity.actionOptions(log,search.activity.action,T)
+        local playerItems=OSP.Activity.playerOptions(log,search.activity.player,T)
+        y=y+42
+        local fieldW=(w-gap)/2
         label(0,y,T("activity_action_filter"),13,C.muted,fieldW)
         label(fieldW+gap,y,T("activity_player_filter"),13,C.muted,fieldW)
-        dropdownField("activity_action_filter",0,y+16,fieldW,30,actionItems,search.activity.action,false,function(id)
+        dropdownField("activity_action_filter",0,y+16,fieldW,34,actionItems,search.activity.action,false,function(id)
             if search.activity.setAction(id) then pages.activity=1;scroll=0 end
         end,false)
-        dropdownField("activity_player_filter",fieldW+gap,y+16,fieldW,30,playerItems,
+        dropdownField("activity_player_filter",fieldW+gap,y+16,fieldW,34,playerItems,
             search.activity.player and OSP.Activity.playerOptionId(search.activity.player) or "all",false,function(id)
                 if search.activity.setPlayer(id=="all" and nil or OSP.Activity.playerFromOptionId(id)) then pages.activity=1;scroll=0 end
             end,false)
-        y=y+54
-        local orderText=T(search.activity.order=="desc" and "activity_order_newest" or "activity_order_oldest")
-        if button("activity_order",0,y,fieldW,34,orderText,"plain",false) then
-            search.activity.toggleOrder();pages.activity=1;scroll=0
-        end
-        if button("activity_clear",fieldW+gap,y,fieldW,34,T("activity_clear"),"plain",search.activity.isDefault()) then
-            search.activity.reset();pages.activity=1;scroll=0
-        end
-        y=y+42
+        y=y+58
         local rows=OSP.Activity.filtered(log,search.activity,s,T,toolName,utf8clip)
-        label(0,y+7,T("activity_entries_count",#rows,#log),14,C.muted,w)
-        y=y+29
+        UiPush();UiTranslate(w,9);UiAlign("right top");UiFont("regular.ttf",14)
+        UiTextDisableWildcards(true);rgb(C.muted);UiText(T("activity_entries_count",#rows,#log));UiPop()
         if #rows==0 then
             label(0,y+4,T(#log==0 and "activity_no_history" or "activity_no_matches"),17,C.muted,w)
             return y+40
@@ -1213,9 +1396,9 @@ function OSP.installClient()
         local y=85
         local sections=OSP.SettingsSections
         local function section(id,key)
-            local expanded=sections.expanded(id)
+            local expanded=search.actions.section==id or sections.expanded(id)
             if button("settings_section_"..id,0,y,w,58,"","outlined",false) then
-                expanded=not expanded;sections.setExpanded(id,expanded)
+                search.actions.section=nil;expanded=not expanded;sections.setExpanded(id,expanded)
                 if id=="shortcut" then shortcuts.cancel();capturing=false end
             end
             label(10,y+9,T(key),17,C.text,w-48)
@@ -1622,6 +1805,89 @@ function OSP.installClient()
         end
         if confirm then confirm.ready=true end
     end
+    local actionCatalog={
+        {"players","heal","player_action_heal","heal"},{"players","kill","player_action_kill","kill"},
+        {"players","respawn","player_action_respawn","respawn"},{"players","go_to","player_action_goto","goto"},
+        {"players","go_back","go_back","go_back"},{"players","bring","player_action_bring","bring"},
+        {"players","eject","player_action_eject","eject"},{"players","god_mode","player_action_god","god"},
+        {"players","freeze","player_action_freeze","freeze"},{"players","fly","player_action_fly","fly"},
+        {"players","noclip","player_action_noclip","noclip"},{"players","reset_player","reset_player","reset_player"},
+        {"players","change_speed","player_speed_value","speed"},
+        {"players","strength","player_action_strength","strength"},{"players","ammo","player_action_ammo","ammo"},
+        {"session","time_scale","rule_time_value"},{"session","rain","rule_rain_value"},{"session","fog","rule_fog_value"},
+        {"session","regeneration","regen_on"},{"session","clear_fire","clear_fire"},
+        {"session","reset_rules","reset_rules"},{"session","restart","restart"},
+        {"session","announcement","announcement_field"},
+        {"tools","tools_search","tools_search"},{"tools","tool_mode_role","tool_mode_role"},
+        {"permissions","permission_view_expand","permission_view_expand"},
+        {"activity","activity_search","activity_search"},
+        {"settings","language","settings_section_language"},{"settings","menu_key","rebind",nil,"shortcut"},
+        {"settings","view_mode","settings_section_view_mode"},{"settings","panel_behavior","settings_section_behavior"},
+        {"settings","navigation_title","settings_section_navigation"},
+        {"appearance","appearance",""},{"about","about",""},{"debug","debug",""},
+    }
+    function search.actions.results()
+        local results={}
+        local p=findPlayer(selected) or findPlayer(me)
+        local query=OSP.SearchInput.fold(search.actions.input.query):match("^%s*(.-)%s*$")
+        for _,item in ipairs(actionCatalog) do
+            local dest,key,id,verb=unpack(item)
+            local canVisit=navigation.visible(dest) and eligible(dest)
+                and (personalTab(dest) or state() and state().ready and admin() and (dest~="permissions" or rolesAccess()))
+            if canVisit and pending and (dest=="players" or dest=="session") then canVisit=false end
+            if canVisit and id~="" and dest~="tools" then canVisit=permittedControl(id) end
+            if canVisit and dest=="players" then
+                canVisit=p and (tab~="players" or collectiveScope=="player" or verb=="go_back")
+                    and (verb=="go_back" or allowed(verb,p.id))
+                    and ((verb~="goto" and verb~="bring") or not solo() and p.id~=me)
+                    and (not p.host or host() or verb=="goto" or verb=="go_back")
+                    and (verb~="eject" or p.vehicle)
+                    and (verb~="go_back" or not solo() and findPlayer(me) and findPlayer(me).canGoBack)
+                    and (p.profileReady~=false or not (verb=="god" or verb=="freeze" or verb=="fly" or verb=="noclip" or verb=="reset_player" or verb=="strength" or verb=="ammo" or verb=="speed"))
+            elseif canVisit and id=="announcement_field" then canVisit=not solo() and allowed("announce",0)
+            elseif canVisit and id=="tool_mode_role" then canVisit=not solo() and allowed("tool_policy",0) end
+            if canVisit and (OSP.SearchInput.fold(T(key)):find(query,1,true)
+                or OSP.SearchInput.fold(T(dest)):find(query,1,true)) then
+                results[#results+1]=item
+            end
+        end
+        return results
+    end
+    function search.actions.select(item)
+        if not item then return end
+        local valid=false
+        for _,result in ipairs(search.actions.results()) do if result==item then valid=true;break end end
+        if not valid then return end
+        search.actions.open=nil;search.actions.input.blur()
+        setTab(item[1],true)
+        search.actions.section=item[5]
+        local control=item[3]
+        if control=="permission_view_expand" and OSP.PermissionUI.hasDraft() then control="permission_view_resume" end
+        search.actions.jump=control~="" and control or nil
+        search.actions.anchor=nil
+        search.actions.scrollTo=search.actions.jump~=nil
+        search.actions.untilTime=GetTime()+2
+        scroll=0
+        clickConsumed=true;lmbPressed=false;InputClear()
+    end
+    function search.actions.draw(w,h)
+        label(0,0,T("action_search"),22,C.text,w,true)
+        if button("action_search_input",0,30,w,34,search.actions.input.query.."_","active",false) then
+            search.actions.input.focused=true
+        end
+        local results=search.actions.results()
+        if #results==0 then label(0,77,T("action_search_empty"),15,C.muted,w);return end
+        local count=math.max(1,math.floor((h-73)/35))
+        search.actions.index=math.max(1,math.min(#results,search.actions.index))
+        local delta=permissionWheel or 0
+        if bodyHovered and delta~=0 then search.actions.index=math.max(1,math.min(#results,search.actions.index-(delta>0 and 1 or -1))) end
+        local first=math.min(math.max(1,#results-count+1),math.max(1,search.actions.index-count+1))
+        for i=first,math.min(#results,first+count-1) do
+            local item=results[i]
+            if button("action_search_result_"..i,0,73+(i-first)*35,w,32,T(item[2]).." · "..T(item[1]),
+                i==search.actions.index and "active" or "outlined",false) then search.actions.select(item);return end
+        end
+    end
     local function render()
         setTab(tab)
         checkConfirmationTarget()
@@ -1639,11 +1905,23 @@ function OSP.installClient()
         controls={};UiPush();UiTranslate(ox,oy);UiAlign("left top");UiWindow(W,H,true)
         mouseX,mouseY=UiGetMousePos();drawOx,drawOy=ox,oy
         rect(0,0,W,H,C.back);rect(0,0,W,header,C.side);rect(0,header-1,W,1,C.line)
-        rect(18,headerCenter-12,4,24,C.accent);label(31,headerCenter-21/2,T("app_title"),21,C.text,W-215,true)
-        if not solo() and ((tab=="players" and collectiveScope=="player") or (tab=="tools" and toolMode=="player")) then
+        local searchCaption=T("action_search")
+        UiPush();UiFont("regular.ttf",17)
+        local searchWidth=math.min(W*.4,math.max(144,UiGetTextSize(searchCaption)+22))
+        UiPop()
+        local searchX=W-130-searchWidth
+        rect(18,headerCenter-12,4,24,C.accent);label(31,headerCenter-21/2,T("app_title"),21,C.text,searchX-41,true)
+        if not solo() and tab=="tools" and toolMode=="player" then
             local target=findPlayer(selected) or roster()[1]
             local x=math.max(260,W-490)
-            if target and W-145-x>=90 then label(x,headerCenter-14/2,T("selected_short")..": "..target.name,14,C.muted,W-145-x) end
+            if target and searchX-8-x>=90 then label(x,headerCenter-14/2,T("selected_short")..": "..target.name,14,C.muted,searchX-8-x) end
+        end
+        if button("action_search_open",searchX,headerCenter-17,searchWidth,34,searchCaption,"outlined",false) then
+            if search.actions.open then search.actions.open=nil;search.actions.input.blur()
+            else
+                search.actions.open=true;search.actions.index=1;search.actions.input.clear();search.actions.input.focused=true
+                search.actions.jump=nil;typing=false;shortcuts.cancel();capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
+            end
         end
         if button("close",W-122,headerCenter-34/2,104,34,T("close"),"outlined",false) then setMenu(false) end
         if not narrow then rect(0,header,side,H-header,C.side);rect(side,header,1,H-header,C.line) end
@@ -1655,13 +1933,16 @@ function OSP.installClient()
         end
         if not narrow then label(22,H-32,T("version",OSP.version),13,C.muted,side-44) end
         clip={x=cx,y=cy,w=cw,h=ch};bodyHovered=inside(cx,cy,cw,ch,mouseX,mouseY)
-        UiPush();UiTranslate(cx,cy);UiWindow(cw,ch,true,true);UiTranslate(0,-scroll)
-        mouseX,mouseY=mouseX-cx,mouseY-cy+scroll
-        drawOx,drawOy=ox+cx,oy+cy-scroll
-        clip={x=0,y=scroll,w=cw,h=ch}
+        local drawingSearch=search.actions.open
+        local renderScroll=drawingSearch and 0 or scroll
+        UiPush();UiTranslate(cx,cy);UiWindow(cw,ch,true,true);UiTranslate(0,-renderScroll)
+        mouseX,mouseY=mouseX-cx,mouseY-cy+renderScroll
+        drawOx,drawOy=ox+cx,oy+cy-renderScroll
+        clip={x=0,y=renderScroll,w=cw,h=ch}
         local contentHeight=0
         local s=state()
-        if tab=="debug" then contentHeight=drawDebug()
+        if drawingSearch then search.actions.draw(cw,ch)
+        elseif tab=="debug" then contentHeight=drawDebug()
         elseif not s or not s.ready then title(T("connecting"));contentHeight=90
         elseif not admin() and not personalTab(tab) then setTab("settings");contentHeight=drawSettings()
         elseif tab=="players" then contentHeight=drawPlayers()
@@ -1673,10 +1954,17 @@ function OSP.installClient()
         elseif tab=="settings" then contentHeight=drawSettings()
         else contentHeight=drawAbout() end
         UiPop();clip=nil
-        mouseX,mouseY=mouseX+cx,mouseY+cy-scroll
+        mouseX,mouseY=mouseX+cx,mouseY+cy-renderScroll
         drawOx,drawOy=ox,oy
-        maxScroll=math.max(0,contentHeight-ch);scroll=math.max(0,math.min(scroll,maxScroll))
-        if maxScroll>0 then
+        if not drawingSearch then
+            maxScroll=math.max(0,contentHeight-ch)
+            if search.actions.scrollTo then
+                if search.actions.anchor then scroll=search.actions.anchor-ch*.25 end
+                search.actions.scrollTo=nil
+            end
+            scroll=math.max(0,math.min(scroll,maxScroll))
+        end
+        if not drawingSearch and maxScroll>0 then
             local trackH=ch;local thumb=math.max(24,ch*ch/contentHeight)
             rect(W-7,cy,2,trackH,C.line);rect(W-8,cy+(trackH-thumb)*(scroll/maxScroll),4,thumb,C.muted)
         end
@@ -1719,8 +2007,10 @@ function OSP.installClient()
         if not d then return end
         local permissionDropdown=d.id:match("^permission_view_")~=nil
         local activityDropdown=d.id=="activity_action_filter" or d.id=="activity_player_filter"
+        local toolsDropdown=d.id=="tool_role_select" or d.id:match("^role_tool_")~=nil
         if not menu or not d.seen or confirm or (permissionDropdown and (tab~="permissions" or not rolesAccess()))
-            or (not permissionDropdown and not activityDropdown and tab~="players")
+            or (not permissionDropdown and not activityDropdown and not toolsDropdown and tab~="players")
+            or (toolsDropdown and (tab~="tools" or toolMode~="role" or not allowed("tool_policy",0)))
             or (activityDropdown and tab~="activity") or permissionExpanded()~=d.expanded or #d.items==0 then closeDropdown();return end
         local bounds=d.expanded and layout.permissionModalBounds or {x=layout.ox,y=layout.oy,w=layout.w,h=layout.h}
         if not bounds then closeDropdown();return end
@@ -1791,6 +2081,7 @@ function OSP.installClient()
         if details and details.skipped and details.skipped>0 then msg=msg.."  "..T("skipped",details.skipped) end
         if details and details.failed and details.failed>0 then msg=msg.."  "..T("failed_count",details.failed) end
         if ok and lastAction=="rule" then msg=T("rules_saved") elseif ok and lastAction=="reset_rules" then msg=T("rules_reset") end
+        if ok and lastAction=="clear_fire" then msg=T(details and details.affected and details.affected>0 and "fire_cleared" or "fire_none") end
         if ok and lastAction=="effects_off_on_load" then msg=T("effects_on_load_saved") end
         if ok and (lastAction=="role_save" or lastAction=="role_reset") and details then OSP.PermissionUI.saved(details.template) end
         if ok and lastAction=="role_delete" and details then OSP.PermissionUI.deleted(details.deleted) end
@@ -1856,6 +2147,17 @@ function OSP.installClient()
         return false
     end
     local function collectivePopupOpen() return collectivePopup~=nil end
+    function search.actions.key()
+        if InputPressed("esc") then
+            search.actions.open=nil;search.actions.input.blur();lmbPressed=false;InputClear()
+        elseif InputPressed("uparrow") or InputPressed("downarrow") then
+            local count=#search.actions.results()
+            search.actions.index=math.max(1,math.min(count,search.actions.index+(InputPressed("uparrow") and -1 or 1)))
+            InputClear()
+        elseif InputPressed("return") or InputPressed("enter") then
+            search.actions.select(search.actions.results()[search.actions.index]);InputClear()
+        elseif search.actions.input.key() then search.actions.index=1 end
+    end
     function client.tick(dt)
         sentInInputFrame=false
         numericFrame=OSP.NumberInput.sample()
@@ -1895,7 +2197,8 @@ function OSP.installClient()
             local target=findPlayer(toolsPopup.player)
             if not target or target.profileChallenge~=toolsPopup.challenge then closeTools();lmbPressed=false;InputClear() end
         end
-        if menu and dropdown then
+        if menu and search.actions.open then search.actions.key()
+        elseif menu and dropdown then
             if InputPressed("esc") then closeDropdown();lmbPressed=false;InputClear()
             elseif InputPressed("uparrow") or InputPressed("downarrow") then
                 dropdown.highlight=math.max(1,math.min(#dropdown.items,dropdown.highlight+(InputPressed("uparrow") and -1 or 1)))
@@ -1923,7 +2226,7 @@ function OSP.installClient()
             if InputPressed(keybind()) then setMenu(not menu) end
             if menu and InputPressed("esc") then if confirm then confirm=nil else setMenu(false) end end
         end
-        if menu and bodyHovered and not confirm and not movementSettings and not toolsPopup and not collectivePopupOpen() and not dropdown and not permissionExpanded() and not OSP.NumberControl.dragging() then
+        if menu and bodyHovered and not search.actions.open and not confirm and not movementSettings and not toolsPopup and not collectivePopupOpen() and not dropdown and not permissionExpanded() and not OSP.NumberControl.dragging() then
             local delta=InputValue("mousewheel")
             if delta~=0 then scroll=math.max(0,math.min(maxScroll,scroll-delta*48)) end
         end
