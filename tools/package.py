@@ -135,6 +135,7 @@ def source_members() -> list[tuple[Path, str]]:
     paths.extend(MOD / name for name in PUBLICATION_FILES + SECTION_ICONS)
     paths.extend(path for path in (MOD / "scripts").rglob("*.lua") if path.is_file())
     paths.extend(path for path in (ROOT / "tests").rglob("test_*.lua") if path.is_file())
+    paths.extend(path for path in (ROOT / "tests").rglob("test_*.py") if path.is_file())
     paths.extend(path for path in (ROOT / "tools").rglob("*.py") if path.is_file())
 
     if not (ROOT / "tests").is_dir() or not any((ROOT / "tests").rglob("*")):
