@@ -16,6 +16,7 @@ P.spec = {
     {id="tools_all",category="tools"},{id="announce",category="session"},
     {id="rule_time",category="session"},{id="rule_rain",category="session"},
     {id="rule_fog",category="session"},{id="rule_regen",category="session"},{id="reset_rules",category="session"},
+    {id="clear_fire",category="session"},
     {id="role_assign",category="admin"},{id="role_create",category="admin"},
     {id="role_edit",category="admin"},{id="role_delete",category="admin"},
     {id="tool_policy",category="admin"},{id="reset_player",target=true,category="admin"},{id="restart",category="admin"},
@@ -23,7 +24,8 @@ P.spec = {
 -- Legacy all-or-nothing assignment remains host-only for older clients.
 P.reserved = {admin=true,effects_off_on_load=true}
 local aliases = {role_reset="role_edit",tool_policy_bulk="tool_policy",tool_policy_selection="tool_policy",ammo_restore="ammo",tool="tools",tools_filtered="tools",tool_all="tools_all",tools_filtered_all="tools_all",
-    tool_conflict_mode="tool_policy",
+    go_back="goto",
+    tool_conflict_mode="tool_policy",role_tool_policy="tool_policy",role_tool_exception_scope="tool_policy",
     tools_selection="tools",tools_selection_all="tools_all",
     fly_speed="fly",fly_boost="fly",noclip_speed="noclip",noclip_boost="noclip",
     strength_force="strength",strength_mass="strength",strength_throw="strength",strength_throw_speed="strength"}

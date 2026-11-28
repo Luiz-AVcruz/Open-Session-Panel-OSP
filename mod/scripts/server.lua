@@ -7,7 +7,9 @@ function OSP.installServer()
     local original, sequence, refreshAt = {}, 0, 0
     local save = "savegame.mod.osp.rules."
     local lastRequest, removalSeen = {}, {}
-    local policies = {}
+    local policies, roleTools, roleAllowCount = {}, {}, {}
+    local roleToolSave = "savegame.mod.osp.role_tools"
+    local scopedExceptions = false
     local toolSave = "savegame.mod.osp.tools"
     local toolConflictSave = "savegame.mod.osp.tool_conflict_modes"
     local toolConflictModes = {}
@@ -95,6 +97,20 @@ function OSP.installServer()
             C.inherit(collectiveDefaults,e,isHost(p),function(key) return HasKey(root..key) end,P.resolve(e.role,templates).id)
         end
         if e.freeze then e.anchor=GetPlayerTransform(p) end
+        e.roleGrants={}
+        for _,role in ipairs(ListKeys(root.."role_tool_grants")) do
+            if templates[role] or P.isPreset(role) then
+                for _,key in ipairs(ListKeys(root.."role_tool_grants."..role)) do
+                    if #key>0 and #key%2==0 and not key:find("[^0-9a-f]") then
+                        local id=key:gsub("..",function(hex) return string.char(tonumber(hex,16)) end)
+                        if GetBool(root.."role_tool_grants."..role.."."..key) then
+                            e.roleGrants[id]=e.roleGrants[id] or {}
+                            e.roleGrants[id][role]=true
+                        end
+                    end
+                end
+            end
+        end
         for _,key in ipairs(ListKeys(root.."tools")) do
             if #key>0 and #key%2==0 and not key:find("[^0-9a-f]") then
                 local tool=key:gsub("..",function(hex) return string.char(tonumber(hex,16)) end)
@@ -131,7 +147,7 @@ function OSP.installServer()
             baseGod=GetPlayerParam("godMode", p),
             baseFly=GetPlayerParam("flyMode", p),
             baseRegen=GetPlayerParam("healthRegeneration", p),
-            toolRules={}, toolGrants={}, toolBase={}, toolProbes={}, toolConflicts={}, alive=GetPlayerHealth(p)>0,challenge=join,
+            toolRules={}, toolGrants={}, roleGrants={}, toolBase={}, toolManaged={}, toolProbes={}, toolConflicts={}, alive=GetPlayerHealth(p)>0,challenge=join,
         }
         if resetEffectsOnEntry then clearEntryEffects(e) end
         if isHost(p) then loadProfile(p,e,"host") end
@@ -142,22 +158,33 @@ function OSP.installServer()
         -- Preserve map scattering/exponent, but move the start below the end.
         SetEnvironmentProperty("fogparams", math.min(f[1], distance*0.5), distance, f[3], f[4])
     end
+    local roleToolState
     local function publish()
         local view={version=OSP.version,ready=true,players={},tools=OSP.copy(tools),
             rules=OSP.copy(rules),log=OSP.copy(logs),toolPolicies=OSP.copy(policies),toolConflictModes=OSP.copy(toolConflictModes),profileHost=profileHost,templates=P.list(templates),
-            effectsOffOnLoad=effectsOffOnLoad,collectiveFuture=collectiveFuture}
+            effectsOffOnLoad=effectsOffOnLoad,collectiveFuture=collectiveFuture,
+            roleTools=OSP.copy(roleTools),scopedRoleToolExceptions=scopedExceptions}
         for _, p in ipairs(roster()) do
             local e=players[p]
             if e then
+                local role=playerRole(p)
+                local host=isHost(p)
+                local toolRole=role
+                if host then toolRole=false end
+                local toolStates={}
+                for id in pairs(known) do
+                    local want,source,locked=roleToolState(p,id,toolRole)
+                    if want~=nil then toolStates[id]={enabled=want,source=source,locked=locked} end
+                end
                 view.players[#view.players+1]={id=p,name=GetPlayerName(p),health=GetPlayerHealth(p),
-                    vehicle=GetPlayerVehicle(p)~=0,host=isHost(p),admin=isAdmin(p),god=e.god==true or (e.god==nil and e.baseGod==true),
+                    vehicle=GetPlayerVehicle(p)~=0,canGoBack=e.returnPoint~=nil,host=host,admin=host or P.hasAccess(role.permissions),god=e.god==true or (e.god==nil and e.baseGod==true),
                     fly=e.fly==true,flying=e.flying==true,flySpeed=e.flySpeed,flyBoost=e.flyBoost,
                     noclip=e.noclip==true or (e.noclip==nil and e.baseFly==true),noclipSpeed=e.noclipSpeed,noclipBoost=e.noclipBoost,
                     strength=e.strength,strengthForce=e.strengthForce,strengthMass=e.strengthMass,
                     strengthThrow=e.strengthThrow,strengthThrowSpeed=e.strengthThrowSpeed,
                     strengthHolding=strengthController:heldBody(p)~=0,
-                    ammo=e.ammo,ammoRestore=e.ammoRestore,toolRules=OSP.copy(e.toolRules),toolGrants=OSP.copy(e.toolGrants),toolConflicts=OSP.copy(e.toolConflicts),
-                    freeze=e.freeze,speed=e.speed,role=playerRole(p).id,permissions=OSP.copy(playerRole(p).permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
+                    ammo=e.ammo,ammoRestore=e.ammoRestore,toolStates=toolStates,toolRules=OSP.copy(e.toolRules),toolGrants=OSP.copy(e.toolGrants),toolConflicts=OSP.copy(e.toolConflicts),
+                    freeze=e.freeze,speed=e.speed,role=role.id,permissions=OSP.copy(role.permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
             end
         end
         shared.osp=view
@@ -168,6 +195,7 @@ function OSP.installServer()
         if action=="rule" then arg={key=arg.key,value=arg.value}
         elseif action=="tool" or action=="tool_all" then arg={id=arg.id,enabled=arg.enabled}
         elseif action=="tool_policy" then arg={id=arg.id,mode=arg.mode}
+        elseif action=="role_tool_policy" then arg={id=arg.id,mode=arg.mode,role=arg.role}
         elseif action=="tool_conflict_mode" then arg={id=arg.id,mode=arg.mode}
         elseif action=="tool_policy_bulk" then arg={category=arg.category,mode=arg.mode}
         elseif action=="tools_filtered" or action=="tools_filtered_all" then arg={category=arg.category,enabled=arg.enabled}
@@ -230,21 +258,38 @@ function OSP.installServer()
             for id in pairs(e.toolConflicts) do if not known[id] then e.toolConflicts[id]=nil end end
         end
     end
-    local function desiredTool(e,id)
-        if policies[id]==false then
-            if e.toolGrants[id]~=true then return false end
-            if e.toolRules[id]~=nil then return e.toolRules[id] end
-            return true
-        end
-        if e.toolRules[id]~=nil then return e.toolRules[id] end
-        return policies[id]
+    local function countRoleRelease(id,delta)
+        local count=(roleAllowCount[id] or 0)+delta
+        roleAllowCount[id]=count>0 and count or nil
     end
-    local function deselectTool(p,id)
+    local function toolBlocks(p,id,resolvedRole)
+        local e=players[p]
+        local role
+        if resolvedRole==false then role=nil
+        elseif resolvedRole~=nil then role=resolvedRole.id
+        elseif not isHost(p) then role=playerRole(p).id end
+        local rule=role and roleTools[role] and roleTools[role][id]
+        local requiresGrant=role and (rule=="disabled" or roleAllowCount[id]~=nil and rule~="enabled")
+        local grants=e.roleGrants[id]
+        local roleGrant=grants and (scopedExceptions and grants[role] or not scopedExceptions and next(grants)~=nil)
+        return policies[id]==false and not e.toolGrants[id],requiresGrant and not roleGrant,rule,role,requiresGrant
+    end
+    roleToolState=function(p,id,resolvedRole)
+        local globalBlock,roleBlock,rule,_,requiresGrant=toolBlocks(p,id,resolvedRole)
+        local e=players[p]
+        if globalBlock then return false,"global",true end
+        if roleBlock then return false,"role",true end
+        if policies[id]==false or requiresGrant then return e.toolRules[id]~=false,"exception",false end
+        if e.toolRules[id]~=nil then return e.toolRules[id],"player",false end
+        if rule=="enabled" then return true,"role",false end
+        return policies[id],"global",false
+    end
+    local function deselectTool(p,id,resolvedRole)
         if players[p].toolConflicts[id] and toolConflictModes[id]~="attempt" then return end
         if GetPlayerTool(p)~=id then return end
         local replacement=""
         for _,tool in ipairs(tools) do
-            if tool.id~=id and desiredTool(players[p],tool.id)~=false and IsToolEnabled(tool.id,p) then
+            if tool.id~=id and roleToolState(p,tool.id,resolvedRole)~=false and IsToolEnabled(tool.id,p) then
                 replacement=tool.id;break
             end
         end
@@ -267,7 +312,7 @@ function OSP.installServer()
         end
         return true
     end
-    local function applyTool(p,id,on)
+    local function applyTool(p,id,on,resolvedRole)
         local e=players[p]
         if e.toolBase[id]==nil then e.toolBase[id]=IsToolEnabled(id,p) end
         if on or canHideTool(p,id) then
@@ -280,42 +325,71 @@ function OSP.installServer()
         end
         -- Best-effort deselection only: another script can process a queued
         -- firing call before this tick. This is not a reliable use restriction.
-        if not on then deselectTool(p,id) end
+        if not on then deselectTool(p,id,resolvedRole) end
         return not on and e.toolConflicts[id]==true
     end
     local function managesToolExceptions(actor)
         return isHost(actor) or P.allows(playerRole(actor).permissions,"tool_policy",0,nil,actor)
     end
     local function canEnableTool(actor,p,id)
-        if policies[id]~=false or players[p].toolGrants[id]==true then return true end
-        return managesToolExceptions(actor)
+        local globalBlock,roleBlock=toolBlocks(p,id)
+        return not (globalBlock or roleBlock) or managesToolExceptions(actor)
+    end
+    local function clearRoleGrants(e,id)
+        if e.profile then
+            local root=profileSave..e.profile..".role_tool_grants"
+            for _,role in ipairs(ListKeys(root)) do ClearKey(root.."."..role.."."..encoded(id)) end
+        end
+        e.roleGrants[id]=nil
     end
     local function setTool(actor,p,id,on)
         local e=players[p]
-        local blocked=policies[id]==false
+        local resolvedRole=playerRole(p)
+        if isHost(p) then resolvedRole=false end
+        local globalBlock,roleBlock,_,role,requiresGrant=toolBlocks(p,id,resolvedRole)
         local managesExceptions=managesToolExceptions(actor)
-        if on and blocked and not canEnableTool(actor,p,id) then return 0 end
-        if on and blocked then e.toolGrants[id]=true
-        elseif not on and blocked and managesExceptions then e.toolGrants[id]=nil end
+        if on and (globalBlock or roleBlock) and not managesExceptions then return 0 end
+        if on then
+            if globalBlock then e.toolGrants[id]=true end
+            if roleBlock or requiresGrant and isHost(actor) then
+                e.roleGrants[id]=e.roleGrants[id] or {}
+                e.roleGrants[id][role]=true
+                if isHost(actor) and e.profile then
+                    SetBool(profileSave..e.profile..".role_tool_grants."..role.."."..encoded(id),true)
+                end
+            end
+        elseif managesExceptions and (policies[id]==false or requiresGrant) then
+            e.toolGrants[id]=nil
+            if isHost(actor) then clearRoleGrants(e,id) else e.roleGrants[id]=nil end
+        end
         e.toolRules[id]=on
-        local conflict=applyTool(p,id,desiredTool(e,id))
+        local want=roleToolState(p,id,resolvedRole)
+        e.toolManaged[id]=true
+        local conflict=applyTool(p,id,want,resolvedRole)
         if isHost(actor) and e.profile then
-            local value=blocked and e.toolGrants[id]==true and 3 or on and 1 or 2
+            local value=on and (e.toolGrants[id] and 3 or 1) or 2
             SetInt(profileSave..e.profile..".tools."..encoded(id),value)
         end
         return conflict and 1 or 0
     end
-    local function enforceTools(p)
+    local function reconcileTool(p,id,force,resolvedRole)
         local e=players[p]
-        for id in pairs(known) do
-            local want=desiredTool(e,id)
-            if want~=nil then
-                -- Capture before the first intervention even if already equal.
-                if e.toolBase[id]==nil then e.toolBase[id]=IsToolEnabled(id,p) end
-                if IsToolEnabled(id,p)~=want then applyTool(p,id,want)
-                elseif not want then deselectTool(p,id) end
-            end
+        local want=roleToolState(p,id,resolvedRole)
+        if want==nil then
+            if not e.toolManaged[id] then return false end
+            e.toolManaged[id]=nil
+            return applyTool(p,id,e.toolBase[id],resolvedRole)
         end
+        if e.toolBase[id]==nil then e.toolBase[id]=IsToolEnabled(id,p) end
+        e.toolManaged[id]=true
+        if force or IsToolEnabled(id,p)~=want then return applyTool(p,id,want,resolvedRole) end
+        if not want then deselectTool(p,id,resolvedRole) end
+        return not want and e.toolConflicts[id]==true
+    end
+    local function enforceTools(p)
+        local role=playerRole(p)
+        if isHost(p) then role=false end
+        for id in pairs(known) do reconcileTool(p,id,false,role) end
     end
     local function policyKey(id)
         return toolSave.."."..encoded(id)
@@ -366,16 +440,18 @@ function OSP.installServer()
         policies[id]=value
         if value==nil then ClearKey(policyKey(id)) else SetInt(policyKey(id),value and 1 or 2) end
         for _,profile in ipairs(ListKeys(profileSave:sub(1,-2))) do
-            ClearKey(profileSave..profile..".tools."..encoded(id))
+            local root=profileSave..profile.."."
+            ClearKey(root.."tools."..encoded(id))
+            for _,role in ipairs(ListKeys(root.."role_tool_grants")) do
+                ClearKey(root.."role_tool_grants."..role.."."..encoded(id))
+            end
         end
         for _,p in ipairs(roster()) do
             local e=players[p]
             e.toolRules[id]=nil
             e.toolGrants[id]=nil
-            local conflict=false
-            if value~=nil then conflict=applyTool(p,id,value)
-            elseif e.toolBase[id]~=nil then conflict=applyTool(p,id,e.toolBase[id]) end
-            if conflict then conflicts=conflicts+1 end
+            e.roleGrants[id]=nil
+            if reconcileTool(p,id,true) then conflicts=conflicts+1 end
         end
         for _,tool in ipairs(tools) do if tool.id==id then tool.policy=mode end end
         return conflicts
@@ -385,14 +461,18 @@ function OSP.installServer()
         for _,id in ipairs(ids) do conflicts=conflicts+setPolicy(id,mode) end
         return {affected=#ids>0 and #roster() or 0,skipped=0,tools=#ids,inventoryConflicts=conflicts}
     end
-    local function moveTo(p,anchor)
+    local function teleport(p,destination)
         strengthController:release(p,true)
-        local t=GetPlayerTransform(anchor)
-        local dest=Transform(TransformToParentPoint(t,Vec(0,0.2,-2.5)),t.rot)
         SetPlayerVehicle(0,p)
-        SetPlayerTransform(dest,p)
+        SetPlayerTransform(destination,p)
         SetPlayerVelocity(Vec(0,0,0),p)
-        if players[p].freeze then players[p].anchor=dest end
+        if players[p].freeze then players[p].anchor=destination end
+    end
+    local function moveTo(p,anchor)
+        local t=GetPlayerTransform(anchor)
+        local destination=Transform(TransformToParentPoint(t,Vec(0,0.2,-2.5)),t.rot)
+        teleport(p,destination)
+        return destination
     end
     local function boolean(v) return type(v)=="boolean" end
     local function numberIn(v,lo,hi) return OSP.finite(v) and v>=lo and v<=hi end
@@ -406,13 +486,38 @@ function OSP.installServer()
     local function stopFlight(e)
         e.flying=false;e.jumpAt=nil;e.flightInput=nil;e.flightInputAt=nil
     end
+    local function respawn(p)
+        local e=players[p]
+        ammoController:stop(p,e.ammoRestore==true)
+        strengthController:release(p,true)
+        stopFlight(e)
+        RespawnPlayer(p)
+        e.alive=false
+        e.returnPoint=nil
+        enforceTools(p)
+    end
     local function heal(p)
-        if GetPlayerHealth(p)<=0 then ammoController:stop(p,players[p].ammoRestore==true);strengthController:release(p,true);stopFlight(players[p]);RespawnPlayer(p); players[p].alive=false; enforceTools(p) else SetPlayerHealth(1,p) end
+        if GetPlayerHealth(p)<=0 then respawn(p) else SetPlayerHealth(1,p) end
     end
     add("heal",nil,function(_,p) heal(p) end,{target=true})
-    add("kill",nil,function(_,p) ammoController:stop(p,players[p].ammoRestore==true);strengthController:release(p,true);stopFlight(players[p]);SetPlayerHealth(0,p) end,{target=true})
-    add("respawn",nil,function(_,p) ammoController:stop(p,players[p].ammoRestore==true);strengthController:release(p,true);stopFlight(players[p]);RespawnPlayer(p); players[p].alive=false; enforceTools(p) end,{target=true})
-    add("goto",nil,function(c,p) moveTo(c,p) end,{target=true,readTarget=true,aliveCaller=true,aliveTarget=true,noSelf=true})
+    add("kill",nil,function(_,p) ammoController:stop(p,players[p].ammoRestore==true);strengthController:release(p,true);stopFlight(players[p]);SetPlayerHealth(0,p);players[p].returnPoint=nil end,{target=true})
+    add("respawn",nil,function(_,p) respawn(p) end,{target=true})
+    add("goto",nil,function(c,p)
+        local origin=GetPlayerTransform(c)
+        local destination=moveTo(c,p)
+        local e=players[c]
+        -- A short repeat near the destination must keep the original way back.
+        if not e.returnPoint or VecLength(VecSub(destination.pos,origin.pos))>3 then
+            e.returnPoint=origin
+        end
+    end,{target=true,readTarget=true,aliveCaller=true,aliveTarget=true,noSelf=true})
+    add("go_back",function(value) return value==nil end,function(c)
+        teleport(c,players[c].returnPoint)
+        players[c].returnPoint=nil
+    end,{target=true,aliveCaller=true,guard=function(_,actor,target)
+        if actor~=target then return "invalid" end
+        if not players[actor].returnPoint then return "unavailable" end
+    end})
     add("bring",nil,function(c,p) moveTo(p,c) end,{target=true,aliveCaller=true,aliveTarget=true,noSelf=true})
     add("eject",nil,function(_,p) SetPlayerVehicle(0,p) end,{target=true})
     add("god",boolean,function(c,p,v)
@@ -494,6 +599,7 @@ function OSP.installServer()
         players[p].role=id;players[p].admin=id=="admin"
         SetBool(profileSave..players[p].profile..".admin",id=="admin")
         SetString(profileSave..players[p].profile..".role",id)
+        enforceTools(p)
     end
     add("admin",boolean,function(c,p,v) assignRole(c,p,v and "admin" or "guest") end,{target=true,host=true,noHost=true,persistent=true,profileRequired=true})
     add("role_assign",function(v) return type(v)=="table" and type(v.id)=="string" and P.resolve(v.id,templates).id==v.id end,
@@ -602,12 +708,24 @@ function OSP.installServer()
     add("role_delete",function(v) return roleVersionArg(v) and not P.isPreset(v.id) end,
         function(_,_,v)
             templates[v.id]=nil;ClearKey(templateSave.."."..v.id)
+            for id,mode in pairs(roleTools[v.id] or {}) do
+                if mode=="enabled" then countRoleRelease(id,-1) end
+            end
+            roleTools[v.id]=nil;ClearKey(roleToolSave.."."..v.id)
+            for _,e in pairs(players) do
+                for id,grants in pairs(e.roleGrants) do
+                    grants[v.id]=nil
+                    if not next(grants) then e.roleGrants[id]=nil end
+                end
+            end
             collectiveDefaults.roles[v.id]=nil;C.write(collectiveRoot.."defaults.",collectiveDefaults)
             for _,e in pairs(players) do if e.role==v.id then e.role="guest";e.admin=false end end
             for _,id in ipairs(ListKeys(profileSave:sub(1,-2))) do
                 local path=profileSave..id.."."
+                ClearKey(path.."role_tool_grants."..v.id)
                 if GetString(path.."role")==v.id then SetString(path.."role","guest");SetBool(path.."admin",false) end
             end
+            for _,p in ipairs(roster()) do enforceTools(p) end
             return {affected=1,skipped=0,deleted=v.id}
         end,
         {guard=function(v) if storedRole(v.id).version~=v.version then return "conflict" end end})
@@ -620,7 +738,7 @@ function OSP.installServer()
         SetBool(profileSave..e.profile..".exists",true)
         -- Restoring is an explicit choice; future defaults must not undo it.
         SetBool(profileSave..e.profile..".collective_optout",true)
-        e.admin=false;e.role="guest";e.god=nil;e.fly=false;e.noclip=nil;stopFlight(e);e.freeze=false;e.anchor=nil;e.speed=1;e.toolRules={};e.toolGrants={}
+        e.admin=false;e.role="guest";e.god=nil;e.fly=false;e.noclip=nil;stopFlight(e);e.freeze=false;e.anchor=nil;e.speed=1;e.toolRules={};e.toolGrants={};e.roleGrants={}
         e.flySpeed=OSP.flight.normal;e.flyBoost=OSP.flight.shift
         e.noclipSpeed=OSP.flight.normal;e.noclipBoost=OSP.flight.shift
         e.strength=false;e.strengthForce=OSP.strength.force;e.strengthMass=OSP.strength.mass
@@ -628,7 +746,6 @@ function OSP.installServer()
         e.ammo=false;e.ammoRestore=false
         e.strengthInput=nil;e.strengthInputAt=nil
         SetPlayerParam("godMode",e.baseGod,p);SetPlayerParam("flyMode",e.baseFly,p)
-        for id,on in pairs(e.toolBase) do if known[id] then applyTool(p,id,on) end end
         enforceTools(p)
     end,{target=true,persistent=true,profileRequired=true})
     local function each(c,fn)
@@ -648,8 +765,7 @@ function OSP.installServer()
         end)
     end,{aliveCaller=true})
     local function toolGuard(v,actor,target,action)
-        if action=="tool" and v.enabled and policies[v.id]==false
-            and players[target].toolGrants[v.id]~=true and not managesToolExceptions(actor) then return "protected" end
+        if action=="tool" and v.enabled and not canEnableTool(actor,target,v.id) then return "protected" end
     end
     local function toolDetails(applied,conflicts)
         return {affected=applied and 1 or 0,skipped=applied and 0 or 1,inventoryConflicts=conflicts or 0}
@@ -692,6 +808,43 @@ function OSP.installServer()
         function(_,_,v)
             return policySelection({v.id},v.mode)
         end)
+    add("role_tool_policy",function(v)
+        return type(v)=="table" and type(v.role)=="string" and storedRole(v.role)~=nil
+            and type(v.id)=="string" and known[v.id] and mode(v.mode)
+    end,function(_,_,v)
+        local entries=roleTools[v.role] or {}
+        local wasExclusive=roleAllowCount[v.id]~=nil
+        if entries[v.id]=="enabled" and v.mode~="enabled" then countRoleRelease(v.id,-1) end
+        if entries[v.id]~="enabled" and v.mode=="enabled" then countRoleRelease(v.id,1) end
+        local exclusivityChanged=wasExclusive~=(roleAllowCount[v.id]~=nil)
+        local key=roleToolSave.."."..v.role.."."..encoded(v.id)
+        if v.mode=="default" then entries[v.id]=nil;ClearKey(key)
+        else entries[v.id]=v.mode;SetString(key,v.mode) end
+        roleTools[v.role]=next(entries) and entries or nil
+        local affected,conflicts=0,0
+        for _,p in ipairs(roster()) do
+            if not isHost(p) and (exclusivityChanged or playerRole(p).id==v.role) then
+                affected=affected+1
+                if reconcileTool(p,v.id) then conflicts=conflicts+1 end
+            end
+        end
+        return {affected=affected,skipped=0,inventoryConflicts=conflicts}
+    end,{guard=function(v,_,target)
+        if target~=0 then return "invalid" end
+        local entries=roleTools[v.role]
+        local current=entries and entries[v.id] or "default"
+        if v.previous~=nil and v.previous~=current
+            or v.releases~=nil and v.releases~=(roleAllowCount[v.id] or 0) then return "conflict" end
+    end})
+    add("role_tool_exception_scope",boolean,function(_,_,value)
+        scopedExceptions=value
+        SetBool(roleToolSave.."_scoped",value)
+        local affected=0
+        for _,p in ipairs(roster()) do
+            if not isHost(p) then enforceTools(p);affected=affected+1 end
+        end
+        return {affected=affected,skipped=0}
+    end,{guard=function(_,_,target) if target~=0 then return "invalid" end end})
     add("tool_conflict_mode",function(v)
         return type(v)=="table" and type(v.id)=="string" and known[v.id]
             and (v.mode=="suspend" or v.mode=="attempt")
@@ -774,6 +927,11 @@ function OSP.installServer()
         restoreRules()
         for _,key in ipairs({"time","rain","fog","regen"}) do ClearKey(save..key) end
     end)
+    add("clear_fire",function(value) return value==nil end,function()
+        -- Include burning debris and spawned objects outside the playable boundary.
+        local extent=100000
+        return {affected=RemoveAabbFires(Vec(-extent,-extent,-extent),Vec(extent,extent,extent))}
+    end,{guard=function(_,_,target) if target~=0 then return "invalid" end end})
     add("restart",nil,function() Restart() end)
     add("announce",cleanText,function(c,_,v) ClientCall(0,"client.ospAnnouncement",GetPlayerName(c),v) end)
     add("effects_off_on_load",boolean,function(_,_,value)
@@ -805,6 +963,23 @@ function OSP.installServer()
         end
         original={rain=GetEnvironmentProperty("rain"),fog={GetEnvironmentProperty("fogparams")}}
         loadTemplates(); loadPolicies(); loadToolConflictModes()
+        roleTools={};roleAllowCount={}
+        scopedExceptions=GetBool(roleToolSave.."_scoped")
+        for _,role in ipairs(ListKeys(roleToolSave)) do
+            if storedRole(role) then
+                local path=roleToolSave.."."..role
+                local entries={}
+                for _,key in ipairs(ListKeys(path)) do
+                    local mode=GetString(path.."."..key)
+                    if #key>0 and #key%2==0 and not key:find("[^0-9a-f]") and (mode=="enabled" or mode=="disabled") then
+                        local id=key:gsub("..",function(hex) return string.char(tonumber(hex,16)) end)
+                        entries[id]=mode
+                        if mode=="enabled" then countRoleRelease(id,1) end
+                    end
+                end
+                if next(entries) then roleTools[role]=entries end
+            end
+        end
         collectiveFuture=GetBool(collectiveRoot.."future")
         collectiveDefaults=collectiveFuture and C.load(collectiveRoot.."defaults.",P.list(templates)) or {all={},roles={}}
         syncPlayers(); refreshTools()
@@ -1002,7 +1177,8 @@ function OSP.installServer()
         end
         if ok and (action=="tool" or action=="tools" or action=="tool_all" or action=="tools_all"
             or action=="tools_filtered" or action=="tools_filtered_all" or action=="tools_selection" or action=="tools_selection_all"
-            or action=="tool_policy" or action=="tool_policy_bulk" or action=="tool_policy_selection") then
+            or action=="tool_policy" or action=="tool_policy_bulk" or action=="tool_policy_selection"
+            or action=="role_tool_policy" or action=="role_tool_exception_scope") then
             for _,p in ipairs(roster()) do if players[p].ammo then ammoController:tick(p,players[p],true) end end
         end
         record(actor,action,target,code,details,arg)
@@ -1054,7 +1230,7 @@ function OSP.installServer()
             if e.freeze then e.anchor=GetPlayerTransform(p) end
         end
         e.alive=alive
-        if not alive then ammoController:stop(p,e.ammoRestore==true);stopFlight(e);return end
+        if not alive then e.returnPoint=nil;ammoController:stop(p,e.ammoRestore==true);stopFlight(e);return end
         if e.god~=nil then SetPlayerParam("godMode",e.god,p) end
         local seated=GetPlayerVehicle(p)~=0
         if e.noclip~=nil then SetPlayerParam("flyMode",e.noclip and not seated,p) end
@@ -1132,6 +1308,11 @@ function OSP.installServer()
         end
         for _,e in pairs(players) do
             for id in pairs(e.toolRules) do
+                if not known[id] and HasKey("game.tool."..id) then known[id]=true end
+            end
+        end
+        for _,entries in pairs(roleTools) do
+            for id in pairs(entries) do
                 if not known[id] and HasKey("game.tool."..id) then known[id]=true end
             end
         end

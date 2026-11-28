@@ -1,6 +1,6 @@
 -- Copyright (C) 2026 Luiz-AVcruz
 -- AGPL-3.0-or-later; additional Teardown permission: see ADDITIONAL-PERMISSION.
-OSP = { version = "1.5.2" }
+OSP = { version = "1.6.0" }
 -- Keep runtime modules and their methods intact across Quickload restoration.
 OSP.nonserializable = true
 OSP.flight = {normal=9,shift=18,min=.5,max=100}

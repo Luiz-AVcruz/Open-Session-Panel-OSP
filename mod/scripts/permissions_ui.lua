@@ -81,6 +81,7 @@ function UI.key()
 end
 
 function UI.isExpanded() return expanded end
+function UI.hasDraft() return view=="edit" and draft~=nil end
 
 function UI.openExpanded()
     capturingName=false
@@ -612,7 +613,7 @@ end
 
 local function drawCompact(api,T,roles,player,width,role)
     local y=78
-    if view=="edit" and draft then
+    if UI.hasDraft() then
         api.label(0,y,T("role_draft_title"),18,width)
         api.label(0,y+28,draft.name,16,width)
         local half=(width-8)/2
