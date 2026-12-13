@@ -32,6 +32,26 @@ local function denied(w,action,target,arg,reason)
     eq(ok,false,action);eq(code,reason or 'denied',action)
 end
 
+-- Use the RPC directly: w.command identifies pending players automatically.
+do
+    local w,make=fresh()
+    eq(save(w,11,{rule_rain=2},'guest',0,'Visitor'),true)
+    eq(w.command(11,'role_assign',23,{id='helper'}),true)
+    local m=make({unidentified=true})
+    for _,id in ipairs({23,47}) do
+        eq(entry(m,id).admin,false)
+        check(not m.api.OSP.Permissions.hasAccess(entry(m,id).permissions))
+        m.api.server.ospCommand(id,'rule',0,{key='rain',value=.9},1)
+        eq(m.calls[#m.calls].args[2],'unavailable')
+    end
+    eq(m.api.HasKey('savegame.mod.osp_beta.rules.rain'),false)
+    eq(#m.api.shared.osp.log,0)
+    m.identify(23,w.identities[23]);m.identify(47,w.identities[47])
+    denied(m,'rule',0,{key='rain',value=.9})
+    eq(m.command(47,'rule',0,{key='rain',value=.5}),true)
+    eq(m.command(23,'heal',23),true)
+end
+
 -- Administrator is complete; legacy custom templates keep their stored grants.
 do
     local w,make=fresh();local P=w.api.OSP.Permissions
