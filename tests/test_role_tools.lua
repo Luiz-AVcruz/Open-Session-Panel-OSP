@@ -120,4 +120,25 @@ perf.now=perf.now+.21
 perf.api.server.tick()
 permissions.resolve=originalResolve
 assert(resolves==6,'three players should resolve once for enforcement and once for publication; got '..resolves)
+do
+    local client=assert(loadfile('tests/test_client.lua'))
+    setfenv(client,setmetatable({arg={arg[1],'fixture'}},{__index=_G}))
+    local view=client()(1920,1080)
+    local api=view.api
+    api.IsPlayerHost=function() return false end
+    local own=api.shared.osp.players[1]
+    own.host=false;own.admin=true;own.permissions=api.OSP.Permissions.normalize({tool_policy=2})
+    api.shared.osp.templates=api.OSP.Permissions.list({})
+    view:tick('p');view:clickControl('tab_tools');view:clickControl('tool_mode_role')
+    view:clickControl('tool_role_select');view:clickControl('tool_role_select_option_helper')
+    assert(table.concat(view.texts,'|'):find('Helper',1,true))
+    view:clickControl('tool_role_select');view:tick('downarrow');view:draw();view:tick('enter');view:draw();view:draw()
+    assert(table.concat(view.texts,'|'):find('Moderator',1,true))
+    view:clickControl('tool_role_select')
+    own.permissions=api.OSP.Permissions.normalize({tools=1})
+    view:tick('enter');local state=view:draw()
+    assert(not state.roleDropdown and not state.controls.tool_mode_role and state.toolMode=='player')
+    assert(#view.sent==0)
+end
+
 print('PASS Role tool precedence, delegation, persistence and exception scope')
