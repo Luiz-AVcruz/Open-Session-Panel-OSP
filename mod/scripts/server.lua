@@ -666,6 +666,17 @@ function OSP.installServer()
             end
         end
     end
+    local function roleNameTaken(id,candidate)
+        for _,role in ipairs(P.list(templates)) do
+            if role.id~=id then
+                for _,lang in pairs(OSP.languages) do
+                    local name=candidate.name or lang[candidate.nameKey]
+                    local other=role.name or lang[role.nameKey]
+                    if name and other and name:lower()==other:lower() then return true end
+                end
+            end
+        end
+    end
     local function templateArg(v)
         return type(v)=="table" and type(v.id)=="string" and (v.id=="" or storedRole(v.id)~=nil)
             and P.validName(v.name) and P.normalize(v.permissions)~=nil and OSP.finite(v.version) and v.version%1==0
@@ -684,10 +695,10 @@ function OSP.installServer()
     end,{guard=function(v)
         if (v.id=="" and v.version~=0) or (v.id~="" and storedRole(v.id).version~=v.version) then return "conflict" end
         local count=0
-        for id,role in pairs(templates) do
+        for id in pairs(templates) do
             if not P.isPreset(id) then count=count+1 end
-            if id~=v.id and role.name and role.name:lower()==v.name:lower() then return "invalid" end
         end
+        if roleNameTaken(v.id,v) then return "role_name_taken" end
         if v.id=="" and count>=16 then return "template_limit" end
     end})
     local function roleVersionArg(v)
@@ -705,6 +716,7 @@ function OSP.installServer()
         local role=storedRole(v.id)
         if role.version~=v.version then return "conflict" end
         if not role.initial then return "unavailable" end
+        if roleNameTaken(v.id,role.initial) then return "role_name_taken" end
     end})
     add("role_delete",function(v) return roleVersionArg(v) and not P.isPreset(v.id) end,
         function(_,_,v)

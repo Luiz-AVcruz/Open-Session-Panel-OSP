@@ -2069,7 +2069,7 @@ function OSP.installClient()
     end
     function client.ospResult(ok,code,details,id)
         if not pending or id~=pending then return end
-        local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit"}
+        local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit",role_name_taken="role_name_taken"}
         local msg=T(names[code] or "result_error")
         local defaultSaved=ok and lastAction=="players_group" and details and details.defaultsSaved==true
         if defaultSaved then
