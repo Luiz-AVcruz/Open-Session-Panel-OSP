@@ -232,7 +232,7 @@ function draw()
         if button(366, 216, 350, text("confirm"), false, true) then
             -- Never clear the whole mod namespace: identity references must survive.
             local profiles = ListKeys(root .. "players")
-            for _,key in ipairs({"rules", "tools", "tool_conflict_modes", "role_tools", "role_tools_scoped", "players", "effects_off_on_load"}) do ClearKey(root .. key) end
+            for _,key in ipairs({"rules", "tools", "tool_conflict_modes", "role_tools", "role_tools_scoped", "players", "effects_off_on_load", "collective"}) do ClearKey(root .. key) end
             for _,id in ipairs(profiles) do
                 if id:match("^p%d+$") then SetBool(root .. "players." .. id .. ".exists", true) end
             end
