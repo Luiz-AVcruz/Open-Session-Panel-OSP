@@ -98,6 +98,7 @@ OSP.languages.es = {
 	scope_off="Bloqueado", scope_self="Solo el propio jugador", scope_players="Cualquier jugador", scope_on="Permitido",
 	custom_role="Rol personalizado", confirm_role_assign="¿Asignar %s a %s? El acceso queda guardado para futuras misiones de este anfitrión.",
 	confirm_role_delete="¿Eliminar %s? Todos los asignados volverán al rol Invitado, incluidos los jugadores desconectados.",
+	role_name_taken="Nombre en uso. Cambia el nombre del otro rol primero.",
 	role_conflict="El rol cambió. Recarga el último rol guardado antes de volver a guardar.",
 	role_limit="Se alcanzó el límite de 16 roles personalizados. Edita o elimina un rol existente.",
 	permission_host_reserved="Al guardar, los cambios se aplican a todos los asignados a este rol. Los delegados no pueden otorgar permisos que no tienen, administrar roles de mayor nivel ni cambiar el acceso del anfitrión.",

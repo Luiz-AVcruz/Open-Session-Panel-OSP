@@ -143,6 +143,27 @@ do
         guest=role(w,'guest');eq(save(w,'guest','Powerful Guest',guest.version,{restart=2}),true)
     end
 end
+do
+    local w,make=fresh()
+    local first=create(w,'Mestre',{heal=1})
+    eq(save(w,first.id,'Medico',1,{heal=2}),true)
+    local other=create(w,'mestre',{restart=2})
+    local ok,code=reset(w,role(w,first.id))
+    eq(ok,false);eq(code,'role_name_taken')
+    local nextMap=make({identities=w.identities})
+    eq(role(nextMap,first.id).name,'Medico');eq(role(nextMap,first.id).version,2)
+    eq(role(nextMap,first.id).permissions.heal,2);eq(role(nextMap,other.id).permissions.restart,2)
+    eq(save(nextMap,other.id,'Chefe',1,{restart=2}),true)
+    eq(reset(nextMap,role(nextMap,first.id)),true)
+    eq(role(nextMap,first.id).name,'Mestre')
+    ok,code=save(nextMap,'','Convidado',0,{})
+    eq(ok,false);eq(code,'role_name_taken')
+    eq(save(nextMap,'guest','Visitor',0,{}),true)
+    eq(save(nextMap,'','Convidado',0,{}),true)
+    ok,code=reset(nextMap,role(nextMap,'guest'))
+    eq(ok,false);eq(code,'role_name_taken')
+end
+
 -- Preset overrides and resets do not consume the custom-role limit.
 do
     local w=fresh();eq(save(w,'self','Edited preset',0,{heal=1}),true)
