@@ -131,7 +131,7 @@ function OSP.installClient()
         return host() or admin() and allowed("tool_conflict_mode",0,{id=id,mode="attempt"})
     end
     local function permittedControl(id)
-        if id=="tool_mode_role" or id=="tool_role_select" or id=="role_tool_scope" or id:match("^role_tool_") then
+        if id=="tool_mode_role" or id=="tool_role_select" or id:match("^tool_role_select_option_") or id:match("^role_tool_") then
             return not solo() and allowed("tool_policy",0)
         end
         if id=="effects_on_load_on" or id=="effects_on_load_off" or id=="collective_future_on" or id=="collective_future_off" then return host() and not pending end
