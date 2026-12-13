@@ -289,6 +289,8 @@ end
 do
     local w=ui(1024,768,{});local e=w.api
     w:tick('p');w:draw();w:clickControl('tab_tools');w:clickControl('tool_gun')
+    eq(#w.sent,0,'global change waits for confirmation')
+    w:clickControl('confirm_accept')
     check(e.OSP.UI.getState().requestPending,'tool command is pending')
     e.shared.osp.players[1].toolConflicts={gun=true}
     check(not w:draw().confirm,'notice waits for pending command')
