@@ -280,7 +280,9 @@ for _,size in ipairs({{1280,720},{1920,1080},{2560,1440},{1024,768},{2560,1080}}
     check(filterState.controls.tool_gun==nil,'vanilla item absent from mods filter')
     check(filterState.controls.tools_next and not filterState.controls.tools_next.disabled,'long list has next page')
     w:clickControl('tools_next');local nextState=w:draw();check(nextState.controls.tool_mytool==nil,'pagination advances')
-    w:clickControl('filter_vanilla');w:clickControl('tool_gun');eq(w.sent[#w.sent].args[2],'tool_policy');eq(w.sent[#w.sent].args[4].id,'gun');eq(w.sent[#w.sent].args[4].mode,'enabled');w:ack()
+    w:clickControl('filter_vanilla');w:clickControl('tool_gun')
+    eq(w:draw().confirm.message,e.OSP.L('confirm_tool_enable','Pistol')..' '..e.OSP.L('global_policy_clears_choices'))
+    w:clickControl('confirm_accept');eq(w.sent[#w.sent].args[2],'tool_policy');eq(w.sent[#w.sent].args[4].id,'gun');eq(w.sent[#w.sent].args[4].mode,'enabled');w:ack()
     w:clickControl('tool_mode_player');eq(e.OSP.UI.getState().toolMode,'player')
     w:clickControl('tool_gun');eq(w.sent[#w.sent].args[2],'tool');eq(w.sent[#w.sent].args[3],23)
     eq(w.sent[#w.sent].args[6].host,e.shared.osp.profileHost,'immediate targeted action captures its namespace')
@@ -1467,7 +1469,7 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     -- A global enabled policy can still have an old personal restriction.
     e.IsToolEnabled=function() return false end
     for _=1,3 do if w:draw().controls.tool_sledge then break end;w:clickControl("tools_next") end
-    w:clickControl("tool_sledge")
+    w:clickControl("tool_sledge");w:clickControl("confirm_accept")
     eq(w.sent[#w.sent].args[2],"tool_policy");eq(w.sent[#w.sent].args[4].mode,"enabled","solo primary action follows effective availability")
     local id=w.sent[#w.sent].args[5]
     e.OSP.ViewMode.set("multi");w:tick();st=w:draw()
@@ -2275,6 +2277,23 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     eq(#w.sent,1,'the setting uses one host command')
  end
 end
+for _,language in ipairs({'en','pt','es'}) do
+    local w=world(640,480,{['savegame.mod.osp_beta.language']=language});local e=w.api
+    w:tick('p');w:clickControl('tab_tools')
+    e.OSP.ToolSearch.query='pistol'
+    local function cancel(id,count)
+        w:clickControl(id)
+        local c=w:draw().confirm
+        check(c.message:find(e.OSP.L('global_policy_clears_choices'),1,true),'warns before clearing saved choices')
+        if count then eq(#c.arg.ids,count) else eq(c.arg.id,'gun') end
+        w:clickControl('confirm_cancel');eq(#w.sent,0,'cancel leaves profiles untouched')
+    end
+    w:clickControl('tools_actions');cancel('tools_enable_results',1)
+    w:clickControl('tools_actions');cancel('tools_enable_filtered',3)
+    w:clickControl('tools_actions');cancel('tools_reset_filtered',3)
+    e.shared.osp.tools[1].policy='enabled'
+    w:clickControl('tool_more_gun');cancel('tools_reset_filtered')
+end
 -- Individual exceptions stay visible through global blocks, and only a
 -- host/policy admin can create them. Exercise narrow and wide layouts in both
 -- translations, including the single-tool everyone action.
@@ -2288,7 +2307,7 @@ for _,language in ipairs({'en','pt'}) do
         w:tick('p');w:clickControl('tab_tools');w:clickControl('tool_gun')
         local confirm=e.OSP.UI.getState().confirm
         eq(confirm.action,'tool_policy')
-        eq(confirm.message,e.OSP.L('confirm_tool_global','Pistol'),'global block warns that exceptions will be cleared')
+        eq(confirm.message,e.OSP.L('confirm_tool_global','Pistol')..' '..e.OSP.L('global_policy_clears_choices'),'global block warns that exceptions will be cleared')
         w:clickControl('confirm_cancel')
 
         e.shared.osp.tools[1].policy='disabled'

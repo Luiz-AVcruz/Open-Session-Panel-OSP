@@ -1318,8 +1318,7 @@ function OSP.installClient()
                     if button("tool_"..tool.id,w-194,ry+3,144,34,T(active and "deactivate" or "activate"),active and "active" or "plain",not p or (toolMode=="global" and not allowed("tool_policy",0)) or (toolMode=="player" and (blocked or not allowed("tool",p.id) or locked and not enabled))) then
                         if toolMode=="global" then
                             local mode=active and "disabled" or "enabled"
-                            if active then ask("tool_policy",0,{id=tool.id,mode=mode},T("confirm_tool_global",toolName(tool)))
-                            else command("tool_policy",0,{id=tool.id,mode=mode}) end
+                            ask("tool_policy",0,{id=tool.id,mode=mode},T(active and "confirm_tool_global" or "confirm_tool_enable",utf8clip(toolName(tool),40)).." "..T("global_policy_clears_choices"))
                         else command("tool",p.id,{id=tool.id,enabled=not enabled}) end
                     end
                     if button("tool_more_"..tool.id,w-40,ry+3,40,34,"...","plain",
@@ -1666,9 +1665,11 @@ function OSP.installClient()
             if button(id,x+18+(column=="right" and half+8 or column=="center" and (w-36-half)/2 or 0),py,half,34,T(caption),danger and "danger" or nil,disabled,true) then
                 closeTools()
                 local count=arg.value.ids and #arg.value.ids or 1
-                if danger then
+                if v.mode=="global" then
+                    local scope=v.tool and utf8clip(toolName(v.tool),40) or T("filter_"..v.category)..(query and " · "..utf8clip(query,24) or "").." ("..count..")"
+                    ask(verb,arg.target,arg.value,T("global_rules").." · "..T(caption).." · "..scope.."\n"..T("global_policy_clears_choices"))
+                elseif danger then
                     local message=T("tools_confirm_selection",count).." "..T(caption).." · "..(arg.scope or "").." · "..(v.tool and utf8clip(toolName(v.tool),40) or T("filter_"..v.category)..(query and " · "..query or ""))
-                    if v.mode=="global" and verb=="tool_policy_selection" and arg.value.mode=="disabled" then message=message.." "..T("global_block_clears_exceptions") end
                     ask(verb,arg.target,arg.value,message)
                 else command(verb,arg.target,arg.value) end
             end
@@ -1677,13 +1678,13 @@ function OSP.installClient()
             label(x+18,py,T(solo() and "tools_solo_description" or "global_description"),14,C.muted,w-36);py=py+28
             if not v.tool then
                 action("tools_enable_filtered","enable_category","left","tool_policy_selection",{target=0,value={category=v.category,ids=v.ids,mode="enabled"}},false,not allowed("tool_policy",0))
-                action("tools_disable_filtered","disable_category","right","tool_policy_selection",{target=0,scope=T("global_rules"),value={category=v.category,ids=v.ids,mode="disabled"}},true,not allowed("tool_policy",0));py=py+44
+                action("tools_disable_filtered","disable_category","right","tool_policy_selection",{target=0,value={category=v.category,ids=v.ids,mode="disabled"}},true,not allowed("tool_policy",0));py=py+44
                 if searching then
                     action("tools_enable_results","tools_enable_results","left","tool_policy_selection",{target=0,value={category=v.category,ids=v.resultIds,mode="enabled"}},false,not allowed("tool_policy",0) or #v.resultIds==0,v.query)
-                    action("tools_disable_results","tools_disable_results","right","tool_policy_selection",{target=0,scope=T("global_rules"),value={category=v.category,ids=v.resultIds,mode="disabled"}},true,not allowed("tool_policy",0) or #v.resultIds==0,v.query);py=py+44
+                    action("tools_disable_results","tools_disable_results","right","tool_policy_selection",{target=0,value={category=v.category,ids=v.resultIds,mode="disabled"}},true,not allowed("tool_policy",0) or #v.resultIds==0,v.query);py=py+44
                 end
             end
-            action("tools_reset_filtered","restore_category","center",v.tool and "tool_policy" or "tool_policy_selection",{target=0,scope=T("global_rules"),value=v.tool and {id=v.tool.id,mode="default"} or {category=v.category,ids=v.ids,mode="default"}},true,not allowed("tool_policy",0))
+            action("tools_reset_filtered","restore_category","center",v.tool and "tool_policy" or "tool_policy_selection",{target=0,value=v.tool and {id=v.tool.id,mode="default"} or {category=v.category,ids=v.ids,mode="default"}},true,not allowed("tool_policy",0))
         else
             local blocked=p.host and not host() or host() and p.profileReady==false
             if not v.tool then
