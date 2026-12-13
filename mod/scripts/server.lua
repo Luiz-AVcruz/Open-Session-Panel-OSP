@@ -169,6 +169,7 @@ function OSP.installServer()
             if e then
                 local role=playerRole(p)
                 local host=isHost(p)
+                local permissions=e.profile and role.permissions or {}
                 local toolRole=role
                 if host then toolRole=false end
                 local toolStates={}
@@ -177,14 +178,14 @@ function OSP.installServer()
                     if want~=nil then toolStates[id]={enabled=want,source=source,locked=locked} end
                 end
                 view.players[#view.players+1]={id=p,name=GetPlayerName(p),health=GetPlayerHealth(p),
-                    vehicle=GetPlayerVehicle(p)~=0,canGoBack=e.returnPoint~=nil,host=host,admin=host or P.hasAccess(role.permissions),god=e.god==true or (e.god==nil and e.baseGod==true),
+                    vehicle=GetPlayerVehicle(p)~=0,canGoBack=e.returnPoint~=nil,host=host,admin=host or P.hasAccess(permissions),god=e.god==true or (e.god==nil and e.baseGod==true),
                     fly=e.fly==true,flying=e.flying==true,flySpeed=e.flySpeed,flyBoost=e.flyBoost,
                     noclip=e.noclip==true or (e.noclip==nil and e.baseFly==true),noclipSpeed=e.noclipSpeed,noclipBoost=e.noclipBoost,
                     strength=e.strength,strengthForce=e.strengthForce,strengthMass=e.strengthMass,
                     strengthThrow=e.strengthThrow,strengthThrowSpeed=e.strengthThrowSpeed,
                     strengthHolding=strengthController:heldBody(p)~=0,
                     ammo=e.ammo,ammoRestore=e.ammoRestore,toolStates=toolStates,toolRules=OSP.copy(e.toolRules),toolGrants=OSP.copy(e.toolGrants),toolConflicts=OSP.copy(e.toolConflicts),
-                    freeze=e.freeze,speed=e.speed,role=role.id,permissions=OSP.copy(role.permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
+                    freeze=e.freeze,speed=e.speed,role=role.id,permissions=OSP.copy(permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
             end
         end
         shared.osp=view
@@ -1100,6 +1101,7 @@ function OSP.installServer()
         if requestId~=nil and (not OSP.finite(requestId) or requestId<1 or requestId%1~=0) then
             requestId=nil; deny("invalid"); return
         end
+        if not players[actor] or not players[actor].profile then deny("unavailable");return end
         if not isAdmin(actor) then deny("denied"); return end
         if not def then deny("invalid"); return end
         if def.prepare and target~=0 then deny("invalid");return end
