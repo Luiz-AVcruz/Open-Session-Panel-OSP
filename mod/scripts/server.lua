@@ -276,6 +276,8 @@ function OSP.installServer()
         elseif resolvedRole~=nil then role=resolvedRole.id
         elseif not isHost(p) then role=playerRole(p).id end
         local rule=role and roleTools[role] and roleTools[role][id]
+        -- Guest is only a placeholder until the saved profile is known.
+        if not e.profile and rule=="enabled" then rule=nil end
         local requiresGrant=role and (rule=="disabled" or roleAllowCount[id]~=nil and rule~="enabled")
         local grants=e.roleGrants[id]
         local roleGrant=grants and (scopedExceptions and grants[role] or not scopedExceptions and next(grants)~=nil)
@@ -384,8 +386,9 @@ function OSP.installServer()
         local want=roleToolState(p,id,resolvedRole)
         if want==nil then
             if not e.toolManaged[id] then return false end
-            e.toolManaged[id]=nil
-            return applyTool(p,id,e.toolBase[id],resolvedRole)
+            local conflict=applyTool(p,id,e.toolBase[id],resolvedRole)
+            e.toolManaged[id],e.toolBase[id]=nil,nil
+            return conflict
         end
         if e.toolBase[id]==nil then e.toolBase[id]=IsToolEnabled(id,p) end
         e.toolManaged[id]=true
@@ -954,7 +957,8 @@ function OSP.installServer()
         if target~=0 then return "invalid" end
         local entries=roleTools[v.role]
         local current=entries and entries[v.id] or "default"
-        if v.previous~=nil and v.previous~=current
+        if v.roleVersion~=nil and v.roleVersion~=storedRole(v.role).version
+            or v.previous~=nil and v.previous~=current
             or v.releases~=nil and v.releases~=(roleAllowCount[v.id] or 0) then return "conflict" end
     end})
     add("role_tool_exception_scope",boolean,function(_,_,value)

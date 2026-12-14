@@ -221,6 +221,8 @@ function OSP.installClient()
         local reason
         if confirm.action=="roles_assign_many" and not roleExists(confirm.arg.role,confirm.arg.roleVersion) then
             reason="assignment_changed"
+        elseif confirm.action=="role_tool_policy" and not roleExists(confirm.arg.role,confirm.arg.roleVersion) then
+            reason="tool_rules_changed"
         elseif confirm.target~=0 and not sameTargetContext(confirm.target,confirm.targetContext) then
             reason="result_unavailable"
         end
@@ -1185,7 +1187,7 @@ function OSP.installClient()
         return true
     end
     compatibility.checkNotice=function()
-        if not menu or tab~="tools" or confirm or pending or toolsPopup or dropdown or search.tools.focused then return end
+        if not menu or tab~="tools" or confirm or pending or toolsPopup or dropdown or search.tools.focused or search.actions.open then return end
         local p=selectedPlayer()
         for _,tool in ipairs(state() and state().tools or {}) do
             local conflict=toolMode=="global" and toolConflictCount(tool.id)>0 or toolMode=="player" and toolConflict(p,tool.id)
@@ -1233,16 +1235,16 @@ function OSP.installClient()
             if canRole then mode("role",2*(bw+gap),"tool_mode_role",false) end
             y=y+44
         end
-        local roleName
+        local roleName,roleVersion
         if toolMode=="role" then
             local s=state()
             local roles=s and s.templates and #s.templates>0 and s.templates or OSP.Permissions.list({})
             local options={}
             for _,role in ipairs(roles) do
                 options[#options+1]={id=role.id,label=OSP.Permissions.name(role)}
-                if role.id==toolRole then roleName=options[#options].label end
+                if role.id==toolRole then roleName,roleVersion=options[#options].label,role.version end
             end
-            if not roleName then toolRole=options[1].id;roleName=options[1].label end
+            if not roleName then toolRole,roleName,roleVersion=options[1].id,options[1].label,roles[1].version end
             local scopeW=math.max(272,(w-gap)/2)
             local roleW=w-gap-scopeW
             label(0,y,T("role_select_label"),14,C.muted,roleW)
@@ -1328,7 +1330,7 @@ function OSP.installClient()
                         {id="disabled",label=T("tool_role_block")},
                     },mode,pending~=nil,function(value)
                         if value==mode then return end
-                        local arg={role=role,id=id,mode=value,previous=mode,releases=#releases}
+                        local arg={role=role,roleVersion=roleVersion,id=id,mode=value,previous=mode,releases=#releases}
                         local confirmation
                         if value=="enabled" and #releases==0 then confirmation="confirm_role_tool_first"
                         elseif mode=="enabled" and #releases==1 then confirmation="confirm_role_tool_last"
@@ -2206,6 +2208,7 @@ function OSP.installClient()
         local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit",role_name_taken="role_name_taken",tool_rules_changed="tool_rules_changed"}
         local msg=T(names[code] or "result_error")
         if lastAction=="roles_assign_many" and code=="conflict" then msg=T("assignment_changed") end
+        if lastAction=="role_tool_policy" and code=="conflict" then msg=T("tool_rules_changed") end
         local defaultSaved=ok and lastAction=="players_group" and details and details.defaultsSaved==true
         if defaultSaved then
             if code=="partial" then msg=msg.."  "..T("group_default_saved") else msg=T("group_default_saved") end
