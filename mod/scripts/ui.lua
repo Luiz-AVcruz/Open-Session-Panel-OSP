@@ -100,36 +100,37 @@ function OSP.installClient()
         if action=="role_assign" or action=="reset_player" then
             local p=findPlayer(target)
             if not p or p.host or p.profileReady==false then return false end
-            current=p.permissions or P.resolve(p.role or (p.admin and "admin" or "guest"),custom).permissions
+            local role=P.resolve(p.role or (p.admin and "admin" or "guest"),custom)
+            current={permissions=p.permissions or role.permissions,effects=role.effects}
             if action=="role_assign" then
                 if type(arg)~="table" then return false end
-                proposed=P.resolve(arg.id,custom).permissions
-            else proposed=P.resolve("guest",custom).permissions end
+                proposed=P.resolve(arg.id,custom)
+            else proposed=P.resolve("guest",custom) end
         elseif action=="role_save" then
             if type(arg)~="table" then return false end
-            proposed=P.normalize(arg.permissions)
-            if not proposed then return false end
+            if not P.normalize(arg.permissions) or not P.validEffects(arg.effects) then return false end
+            proposed=arg
             if arg.id~="" then
                 local r=custom[arg.id];if not r then return false end
-                current=r.permissions;templateId=arg.id
+                current=r;templateId=arg.id
             end
         elseif action=="role_delete" or action=="role_reset" then
             local r=type(arg)=="table" and custom[arg.id]
             if not r then return false end
-            current=r.permissions;templateId=arg.id
+            current=r;templateId=arg.id
             if action=="role_reset" then
                 if not r.initial then return false end
-                proposed=r.initial.permissions
+                proposed=r.initial
             else
                 local policies=state().roleTools
                 if policies and policies[arg.id] and not P.allows(values,"tool_policy",0,nil,me) then return false end
-                proposed=P.resolve("guest",custom).permissions
+                proposed=P.resolve("guest",custom)
             end
         end
         if templateId then
             for _,p in ipairs(roster()) do if p.host and p.role==templateId then return false end end
         end
-        return (not current or P.within(current,values)) and (not proposed or P.within(proposed,values))
+        return (not current or P.roleWithin(current,values)) and (not proposed or P.roleWithin(proposed,values))
     end
     compatibility.canChoose=function(id)
         return host() or admin() and allowed("tool_conflict_mode",0,{id=id,mode="attempt"})

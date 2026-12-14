@@ -128,7 +128,7 @@ function OSP.installServer()
     end
     local function saveField(actor,p,key,value)
         local e=players[p]
-        if not isHost(actor) or not e.profile then return end
+        if not actor or not isHost(actor) or not e.profile then return end
         local path=profileSave..e.profile.."."..key
         if type(value)=="boolean" then SetBool(path,value) else SetFloat(path,value) end
     end
@@ -603,10 +603,77 @@ function OSP.installServer()
     add("speed",function(v) return numberIn(v,0.5,3) end,function(c,p,v)
         players[p].speed=v;saveField(c,p,"speed",v)
     end,{target=true,persistent=true})
+    -- Keep the pre-role state in memory only. A nil actor reuses the normal
+    -- controllers without writing the role's defaults to the player's save.
+    local function roleEffects(p,previous,changedRole)
+        local e=players[p]
+        if not e.profile or isHost(p) then return end
+        local wanted=playerRole(p).effects or {}
+        local path=profileSave..e.profile..".role_override"
+        if changedRole then ClearKey(path) end
+        local base=e.roleBase or {}
+        e.roleBase=base
+        for key,prior in pairs(base) do
+            if not wanted[key] then
+                if key=="fly" or key=="noclip" then
+                    if (e.flying or e.noclip) and GetPlayerVehicle(p)==0 then SetPlayerVelocity(Vec(0,0,0),p) end
+                    stopFlight(e)
+                    e.fly=prior.fly;e.noclip=prior.noclip
+                    SetPlayerParam("flyMode",(e.noclip==true or e.noclip==nil and e.baseFly) and GetPlayerVehicle(p)==0,p)
+                elseif key=="god" and prior.value==nil then
+                    e.god=nil;SetPlayerParam("godMode",e.baseGod,p)
+                else
+                    actions[key].run(nil,p,prior.value)
+                end
+                base[key]=nil
+            end
+        end
+        for key,value in pairs(wanted) do
+            if (not previous or previous[key]~=value) and not GetBool(path.."."..key) then
+                if not base[key] then
+                    if key=="fly" or key=="noclip" then base[key]={fly=e.fly,noclip=e.noclip}
+                    else base[key]={value=e[key]} end
+                end
+                if e[key]~=value then actions[key].run(nil,p,value) end
+            end
+        end
+    end
+    local function refreshRoleEffects(id,previous)
+        for _,p in ipairs(roster()) do
+            if players[p].role==id then roleEffects(p,previous or {}) end
+        end
+    end
+    local function manualEffect(actor,p,key,value,disabledKey)
+        if not effectKeys[key] and key~="speed" then return end
+        local e=players[p]
+        if disabledKey then storeDisabledEffect(e,disabledKey) end
+        if not e.profile or isHost(p) then return end
+        -- Fly and Noclip share a single movement mode. Switching manually
+        -- replaces both choices, disabling just one preserves its counterpart.
+        local effects=playerRole(p).effects
+        if not effects then return end
+        local other=key=="fly" and "noclip" or key=="noclip" and "fly"
+        local base=e.roleBase or {}
+        if other and effects[other] then
+            if not value then
+                if base[other] then base[other][key]=false end
+                return
+            end
+            key=other
+        end
+        if not effects[key] then return end
+        if other and not value and base[key] then base[key][key]=false
+        else base[key]=nil end
+        if disabledKey or isHost(actor) then
+            SetBool(profileSave..e.profile..".role_override."..key,true)
+        end
+    end
     local function assignRole(c,p,id)
+        local changed=players[p].role~=id
         SetString(profileSave..players[p].profile..".role",id)
         SetBool(profileSave..players[p].profile..".admin",id=="admin")
         players[p].role=id;players[p].admin=id=="admin"
+        if changed then roleEffects(p,nil,true) end
         enforceTools(p)
     end
     add("admin",boolean,function(c,p,v) assignRole(c,p,v and "admin" or "guest") end,{target=true,host=true,noHost=true,persistent=true,profileRequired=true})
@@ -626,9 +693,24 @@ function OSP.installServer()
         end
         SetInt(path.."fly",values.noclip)
     end
+    local function writeEffects(path,effects)
+        for key,value in pairs(effects or {}) do
+            if key=="speed" then SetFloat(path..key,value) else SetBool(path..key,true) end
+        end
+    end
+    local function readEffects(path)
+        local effects={}
+        for key in pairs(effectKeys) do
+            if GetBool(path..key) then effects[key]=true end
+        end
+        if HasKey(path.."speed") then effects.speed=GetFloat(path.."speed") end
+        if P.validEffects(effects) then return effects end
+        return {}
+    end
     local function writeInitial(path,initial)
         SetString(path.."name",initial.name)
         writePermissions(path.."permissions.",initial.permissions)
+        writeEffects(path.."effects.",initial.effects)
         SetBool(path.."exists",true)
     end
     local function writeRole(role,useDefault)
@@ -638,6 +720,7 @@ function OSP.installServer()
         else
             SetString(path.."name",role.name)
             writePermissions(path.."permissions.",role.permissions)
+            writeEffects(path.."effects.",role.effects)
         end
         if not role.builtin then
             if role.initial then writeInitial(path.."initial.",role.initial)
@@ -657,7 +740,7 @@ function OSP.installServer()
                 else
                     local name,permissions=GetString(path.."name"),readPermissions(path.."permissions.")
                     if P.validName(name) and version>=1 and permissions then
-                        role={id=id,name=name,version=version,permissions=permissions,builtin=P.isPreset(id)}
+                        role={id=id,name=name,version=version,permissions=permissions,effects=readEffects(path.."effects."),builtin=P.isPreset(id)}
                         if role.builtin then role.initial=P.default(id).initial
                         elseif not HasKey(path.."initial.exists") then
                             role.initial={name=name,permissions=OSP.copy(permissions)}
@@ -665,7 +748,7 @@ function OSP.installServer()
                         elseif GetBool(path.."initial.exists") then
                             local baseName=GetString(path.."initial.name")
                             local basePermissions=readPermissions(path.."initial.permissions.")
-                            if P.validName(baseName) and basePermissions then role.initial={name=baseName,permissions=basePermissions} end
+                            if P.validName(baseName) and basePermissions then role.initial={name=baseName,permissions=basePermissions,effects=readEffects(path.."initial.effects.")} end
                         end
                     end
                 end
@@ -686,18 +769,21 @@ function OSP.installServer()
     end
     local function templateArg(v)
         return type(v)=="table" and type(v.id)=="string" and (v.id=="" or storedRole(v.id)~=nil)
-            and P.validName(v.name) and P.normalize(v.permissions)~=nil and OSP.finite(v.version) and v.version%1==0
+            and P.validName(v.name) and P.validEffects(v.effects) and P.normalize(v.permissions)~=nil and OSP.finite(v.version) and v.version%1==0
     end
     add("role_save",templateArg,function(_,_,v)
         local id=v.id
-        local initial=id~="" and storedRole(id).initial or nil
+        local current=id~="" and storedRole(id) or {}
+        local initial=current.initial
+        local effects=OSP.copy(v.effects or current.effects or {})
         if id=="" then
             local nextId=GetInt(templateSave.."_next")+1
             id="c"..nextId;SetInt(templateSave.."_next",nextId)
-            initial={name=v.name,permissions=P.normalize(v.permissions)}
+            initial={name=v.name,permissions=P.normalize(v.permissions),effects=OSP.copy(effects)}
         end
-        local role={id=id,name=v.name,version=v.version+1,permissions=P.normalize(v.permissions),builtin=P.isPreset(id),initial=OSP.copy(initial)}
+        local role={id=id,name=v.name,version=v.version+1,effects=effects,permissions=P.normalize(v.permissions),builtin=P.isPreset(id),initial=OSP.copy(initial)}
         templates[id]=role;writeRole(role,false)
+        refreshRoleEffects(id,current.effects)
         return {affected=1,skipped=0,template=OSP.copy(role)}
     end,{guard=function(v)
         if (v.id=="" and v.version~=0) or (v.id~="" and storedRole(v.id).version~=v.version) then return "conflict" end
@@ -715,9 +801,10 @@ function OSP.installServer()
     add("role_reset",roleVersionArg,function(_,_,v)
         local current=storedRole(v.id)
         local role=P.default(v.id) or {id=v.id,builtin=false,name=current.initial.name,
-            permissions=OSP.copy(current.initial.permissions),initial=OSP.copy(current.initial)}
+            permissions=OSP.copy(current.initial.permissions),effects=OSP.copy(current.initial.effects),initial=OSP.copy(current.initial)}
         role.version=current.version+1
         templates[v.id]=role;writeRole(role,role.builtin)
+        refreshRoleEffects(v.id,current.effects)
         return {affected=1,skipped=0,template=OSP.copy(role)}
     end,{guard=function(v)
         local role=storedRole(v.id)
@@ -739,11 +826,13 @@ function OSP.installServer()
                 end
             end
             collectiveDefaults.roles[v.id]=nil;C.write(collectiveRoot.."defaults.",collectiveDefaults)
-            for _,e in pairs(players) do if e.role==v.id then e.role="guest";e.admin=false end end
+            for p,e in pairs(players) do
+                if e.role==v.id then e.role="guest";e.admin=false;roleEffects(p,nil,true) end
+            end
             for _,id in ipairs(ListKeys(profileSave:sub(1,-2))) do
                 local path=profileSave..id.."."
                 ClearKey(path.."role_tool_grants."..v.id)
-                if GetString(path.."role")==v.id then SetString(path.."role","guest");SetBool(path.."admin",false) end
+                if GetString(path.."role")==v.id then SetString(path.."role","guest");SetBool(path.."admin",false);ClearKey(path.."role_override") end
             end
             for _,p in ipairs(roster()) do enforceTools(p) end
             return {affected=1,skipped=0,deleted=v.id}
@@ -764,6 +853,7 @@ function OSP.installServer()
         SetBool(profileSave..e.profile..".exists",true)
         -- Restoring is an explicit choice; future defaults must not undo it.
         SetBool(profileSave..e.profile..".collective_optout",true)
+        e.roleBase=nil
         e.admin=false;e.role="guest";e.god=nil;e.fly=false;e.noclip=nil;stopFlight(e);e.freeze=false;e.anchor=nil;e.speed=1;e.toolRules={};e.toolGrants={};e.roleGrants={}
         e.flySpeed=OSP.flight.normal;e.flyBoost=OSP.flight.shift
         e.noclipSpeed=OSP.flight.normal;e.noclipBoost=OSP.flight.shift
@@ -772,6 +862,7 @@ function OSP.installServer()
         e.ammo=false;e.ammoRestore=false
         e.strengthInput=nil;e.strengthInputAt=nil
         SetPlayerParam("godMode",e.baseGod,p);SetPlayerParam("flyMode",e.baseFly,p)
+        roleEffects(p)
         enforceTools(p)
     end,{target=true,persistent=true,profileRequired=true})
     local function each(c,fn)
@@ -1026,31 +1117,31 @@ function OSP.installServer()
         local ceiling=playerRole(actor).permissions
         local current,proposed,templateId
         if action=="role_assign" then
-            current=playerRole(target).permissions
-            proposed=P.resolve(arg.id,templates).permissions
+            current=playerRole(target)
+            proposed=P.resolve(arg.id,templates)
         elseif action=="role_save" then
-            proposed=P.normalize(arg.permissions)
-            if arg.id~="" then current=storedRole(arg.id).permissions;templateId=arg.id end
+            proposed=arg
+            if arg.id~="" then current=storedRole(arg.id);templateId=arg.id end
         elseif action=="role_delete" or action=="role_reset" then
             local role=storedRole(arg.id)
-            current=role.permissions;templateId=arg.id
+            current=role;templateId=arg.id
             if action=="role_reset" then
                 if not role.initial then return "unavailable" end
-                proposed=role.initial.permissions
+                proposed=role.initial
             else
                 if roleTools[arg.id] and not P.allows(ceiling,"tool_policy",0,nil,actor) then return "denied" end
-                proposed=P.resolve("guest",templates).permissions
+                proposed=P.resolve("guest",templates)
             end
         elseif action=="reset_player" then
-            current=playerRole(target).permissions
-            proposed=P.resolve("guest",templates).permissions
+            current=playerRole(target)
+            proposed=P.resolve("guest",templates)
         end
         if templateId then
             for _,p in ipairs(roster()) do
                 if isHost(p) and playerRole(p).id==templateId then return "protected" end
             end
         end
-        if current and not P.within(current,ceiling) or proposed and not P.within(proposed,ceiling) then return "denied" end
+        if current and not P.roleWithin(current,ceiling) or proposed and not P.roleWithin(proposed,ceiling) then return "denied" end
     end
     local function prepareCollective(actor,arg,assignment)
         if arg.host~=profileHost or arg.actorJoin~=players[actor].challenge then return nil,"unavailable" end
@@ -1065,7 +1156,7 @@ function OSP.installServer()
             if global or assignment then
                 if not P.allows(playerRole(actor).permissions,permission,0,value,actor) then return nil,"denied" end
             elseif not P.allows(playerRole(actor).permissions,permission,actor,value,actor) then return nil,"denied" end
-            if assignment and not P.within(P.resolve(arg.role,templates).permissions,playerRole(actor).permissions) then return nil,"denied" end
+            if assignment and not P.roleWithin(P.resolve(arg.role,templates),playerRole(actor).permissions) then return nil,"denied" end
         end
         local batch={targets={},details={affected=0,skipped=0,failed=0},
             future=not assignment and isHost(actor) and collectiveFuture and C.effects[action]~=nil and arg.scope~="manual"}
@@ -1102,7 +1193,7 @@ function OSP.installServer()
         for _,target in ipairs(batch.targets) do
             local ok,err=pcall(function()
                 actions[action].run(actor,target.id,value)
-                if target.disabledKey then storeDisabledEffect(players[target.id],target.disabledKey) end
+                manualEffect(actor,target.id,action,value,target.disabledKey)
             end)
             if ok then
                 batch.details.affected=batch.details.affected+1
@@ -1198,7 +1289,7 @@ function OSP.installServer()
         lastRequest[actor]=now
         local ok,details=pcall(function()
             local result=def.run(actor,target,arg,prepared)
-            if disabledKey then storeDisabledEffect(players[target],disabledKey) end
+            manualEffect(actor,target,action,arg,disabledKey)
             return result
         end)
         local code=ok and "ok" or "error"
@@ -1324,6 +1415,7 @@ function OSP.installServer()
                 SetBool(profileSave..id..".exists",true)
             end
             loadProfile(actor,e,id)
+            if not resetEffectsOnEntry then roleEffects(actor) end
             updatePlayer(actor)
             publish()
         end
