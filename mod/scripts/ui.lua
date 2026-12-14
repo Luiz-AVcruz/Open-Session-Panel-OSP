@@ -1816,21 +1816,28 @@ function OSP.installClient()
         if confirm then confirm.ready=true end
     end
     local actionCatalog={
-        {"players","heal","player_action_heal","heal"},{"players","kill","player_action_kill","kill"},
-        {"players","respawn","player_action_respawn","respawn"},{"players","go_to","player_action_goto","goto"},
-        {"players","go_back","go_back","go_back"},{"players","bring","player_action_bring","bring"},
-        {"players","eject","player_action_eject","eject"},{"players","god_mode","player_action_god","god"},
-        {"players","freeze","player_action_freeze","freeze"},{"players","fly","player_action_fly","fly"},
-        {"players","noclip","player_action_noclip","noclip"},{"players","reset_player","reset_player","reset_player"},
+        {"players","heal","player_action_heal","heal",aliases={en="health",pt="vida",es="vida"}},
+        {"players","kill","player_action_kill","kill",aliases={en="eliminate",pt="eliminar",es="eliminar"}},
+        {"players","respawn","player_action_respawn","respawn",aliases={en="revive",pt="reviver",es="revivir"}},
+        {"players","go_to","player_action_goto","goto",aliases={en="teleport to",pt="teleporte | teleportar",es="teletransporte"}},
+        {"players","go_back","go_back","go_back",aliases={en="return",pt="retornar | voltar",es="regresar | volver"}},
+        {"players","bring","player_action_bring","bring",aliases={en="summon",pt="puxar | trazer",es="atraer"}},
+        {"players","eject","player_action_eject","eject",aliases={en="vehicle",pt="veiculo",es="vehiculo"}},
+        {"players","god_mode","player_action_god","god",aliases={en="invincible",pt="invencivel | imortal | god mode",es="invencible | inmortal"}},
+        {"players","freeze","player_action_freeze","freeze",aliases={en="immobilize",pt="imobilizar",es="inmovilizar"}},
+        {"players","fly","player_action_fly","fly",aliases={en="flight",pt="voar | voo",es="volar | vuelo"}},
+        {"players","noclip","player_action_noclip","noclip",aliases={en="phase",pt="atravessar paredes | sem colisao",es="atravesar paredes | sin colision"}},
+        {"players","reset_player","reset_player","reset_player",aliases={en="restore player",pt="restaurar jogador",es="restaurar jugador"}},
         {"players","change_speed","player_speed_value","speed"},
         {"players","strength","player_action_strength","strength"},{"players","ammo","player_action_ammo","ammo"},
-        {"session","time_scale","rule_time_value"},{"session","rain","rule_rain_value"},{"session","fog","rule_fog_value"},
-        {"session","regeneration","regen_on"},{"session","clear_fire","clear_fire"},
+        {"session","time_scale","rule_time_value",aliases={en="slow motion",pt="camera lenta",es="camara lenta"}},{"session","rain","rule_rain_value"},{"session","fog","rule_fog_value"},
+        {"session","regeneration","regen_on"},{"session","clear_fire","clear_fire",aliases={en="extinguish",pt="apagar fogo",es="apagar fuego"}},
         {"session","reset_rules","reset_rules"},{"session","restart","restart"},
-        {"session","announcement","announcement_field"},
-        {"tools","tools_search","tools_search"},{"tools","tool_mode_role","tool_mode_role"},
+        {"session","announcement","announcement_field",aliases={en="broadcast | message",pt="mensagem | aviso",es="mensaje | aviso"}},
+        {"tools","tools_search","tools_search",aliases={en="find tool",pt="buscar ferramenta",es="buscar herramienta"}},
+        {"tools","tool_mode_role","tool_mode_role",aliases={en="role tools",pt="ferramentas por role",es="herramientas por rol"}},
         {"permissions","permission_view_expand","permission_view_expand"},
-        {"activity","activity_search","activity_search"},
+        {"activity","activity_search","activity_search",aliases={en="history | log",pt="historico | log",es="historial | log"}},
         {"settings","language","settings_section_language"},{"settings","menu_key","rebind",nil,"shortcut"},
         {"settings","view_mode","settings_section_view_mode"},{"settings","panel_behavior","settings_section_behavior"},
         {"settings","navigation_title","settings_section_navigation"},
@@ -1840,6 +1847,7 @@ function OSP.installClient()
         local results={}
         local p=findPlayer(selected) or findPlayer(me)
         local query=OSP.SearchInput.fold(search.actions.input.query):match("^%s*(.-)%s*$")
+        local language=lang()
         for _,item in ipairs(actionCatalog) do
             local dest,key,id,verb=unpack(item)
             local canVisit=navigation.visible(dest) and eligible(dest)
@@ -1856,8 +1864,10 @@ function OSP.installClient()
                     and (p.profileReady~=false or not (verb=="god" or verb=="freeze" or verb=="fly" or verb=="noclip" or verb=="reset_player" or verb=="strength" or verb=="ammo" or verb=="speed"))
             elseif canVisit and id=="announcement_field" then canVisit=not solo() and allowed("announce",0)
             elseif canVisit and id=="tool_mode_role" then canVisit=not solo() and allowed("tool_policy",0) end
+            local aliases=item.aliases and item.aliases[language]
             if canVisit and (OSP.SearchInput.fold(T(key)):find(query,1,true)
-                or OSP.SearchInput.fold(T(dest)):find(query,1,true)) then
+                or OSP.SearchInput.fold(T(dest)):find(query,1,true)
+                or aliases and aliases:find(query,1,true)) then
                 results[#results+1]=item
             end
         end
