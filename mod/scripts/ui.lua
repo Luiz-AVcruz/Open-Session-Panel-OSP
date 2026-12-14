@@ -1171,6 +1171,22 @@ function OSP.installClient()
             end
         end
     end
+    local function toolSource(p,id)
+        local effective=p.toolStates and p.toolStates[id]
+        if not effective then return T("map_default") end
+        local source=effective.source
+        if source=="role" then
+            local rules=state().roleTools and state().roleTools[p.role]
+            if not (rules and rules[id]) then return T("tool_exclusive",roleLabel(p)) end
+            return T("role_select_label").." · "..roleLabel(p)
+        end
+        if source=="exception" then
+            if p.toolGrants and p.toolGrants[id] then return T("tool_grant_global") end
+            if state().scopedRoleToolExceptions then return T("tool_grant_role",roleLabel(p)) end
+            return T("tool_grant_personal")
+        end
+        return T("tool_source_"..source)
+    end
     local function drawTools()
         local w=layout.contentW;local items,counts=filteredTools();local p=selectedPlayer()
         if solo() then toolMode="global" elseif not allowed("tool_policy",0) then toolMode="player" end
@@ -1304,12 +1320,8 @@ function OSP.installClient()
                     if toolMode=="global" and not solo() then active=policy=="default" and IsToolEnabled(tool.id,me) or policy=="enabled" end
                     local meta=locked and T("blocked_by_host") or toolMode=="global" and T("policy_"..policy) or T(enabled and "tool_enabled" or "tool_disabled")
                     if solo() then meta=T(enabled and "tool_enabled" or "tool_disabled") end
-                    if toolMode=="player" and policy=="disabled" and exception and not toolConflict(p,tool.id) then
+                    if toolMode=="player" and policy=="disabled" and exception and not restricted then
                         meta=T(enabled and "tool_exception_enabled" or "tool_exception_paused")
-                    end
-                    if toolMode=="player" and p and p.toolStates then
-                        local source=effective and T("tool_source_"..effective.source) or T("map_default")
-                        meta=T(enabled and "tool_enabled" or "tool_disabled").." · "..source
                     end
                     local conflicts=toolConflictCount(tool.id)
                     if toolMode=="global" and conflicts>0 then
@@ -1321,6 +1333,9 @@ function OSP.installClient()
                         if toolChoice(p,tool)==false then
                             meta=T(compatibility.mode(tool.id)=="attempt" and "tool_attempt" or "tool_use_block")
                         else meta=T("tool_inventory_conflict") end
+                    end
+                    if (toolMode=="player" or solo()) and p and p.toolStates then
+                        meta=meta.." · "..toolSource(p,tool.id)
                     end
                     label(0,ry+3,toolName(tool),17,C.text,w-204)
                     label(0,ry+24,meta,13,C.muted,w-204)
@@ -1440,6 +1455,15 @@ function OSP.installClient()
                 capturing=shortcuts.capture=="menu";typing=false;confirm=nil
             end
             y=y+54
+        end
+        if section("access","my_access") then
+            local own=findPlayer(me)
+            if host() then label(0,y,T("access_host"),16,C.accent,w);y=y+36
+            elseif not own or not own.profileReady then label(0,y,T("profile_waiting"),16,C.muted,w);y=y+36
+            else
+                label(0,y,T("role_preview_title",roleLabel(own)),17,C.accent,w,true)
+                y=OSP.PermissionUI.drawAccess(api,T,own.permissions or {},w,y+34)
+            end
         end
         if section("view_mode","view_mode") then y=y+OSP.ViewMode.draw(api,0,y,w,true)+12 end
         if section("behavior","panel_behavior") then y=y+navigation.drawBehavior(api,0,y,w,true)+12 end
@@ -1802,12 +1826,39 @@ function OSP.installClient()
             end
             confirm.ready=true;return
         end
-        local w=math.min(layout.w-32,540);local h=math.min(layout.h-32,232);local x=(layout.w-w)/2;local y=(layout.h-h)/2
+        local preview=confirm.action=="tool_policy" or confirm.action=="tool_policy_selection"
+        local list=preview and roster()
+        local rows=preview and math.min(4,#list) or 0
+        local extra=rows>0 and 36+rows*22 or 0
+        local w=math.min(layout.w-32,540);local h=math.min(layout.h-32,232+extra);local x=(layout.w-w)/2;local y=(layout.h-h)/2
         rect(0,0,layout.w,layout.h,{0,0,0,.65});rect(x,y,w,h,C.side);rect(x,y,w,3,C.accent)
         label(x+20,y+18,T("confirmation"),20,C.text,w-40,true)
         UiPush();UiTranslate(x+20,y+55);UiAlign("left top");UiFont("regular.ttf",17)
-        UiTextDisableWildcards(true);UiWordWrap(w-40);UiWindow(w-40,h-124,true,true)
+        UiTextDisableWildcards(true);UiWordWrap(w-40);UiWindow(w-40,h-124-extra,true,true)
         rgb(C.text);UiText(confirm.message);UiPop()
+        if rows>0 then
+            local top=y+h-62-extra
+            local last=math.ceil(#list/rows)
+            local current=math.min(confirm.previewPage or 1,last)
+            label(x+20,top+5,T("policy_present",#list),16,C.text,w-206,true)
+            if last>1 then
+                label(x+w-176,top+6,current.." / "..last,14,C.muted,72)
+                if button("impact_prev",x+w-98,top,36,28,"<","plain",current==1,true) then confirm.previewPage=current-1 end
+                if button("impact_next",x+w-56,top,36,28,">","plain",current==last,true) then confirm.previewPage=current+1 end
+            end
+            local ids=confirm.arg.ids or {confirm.arg.id}
+            for i=1,rows do
+                local p=list[(current-1)*rows+i]
+                if not p then break end
+                local count=0
+                for _,id in ipairs(ids) do
+                    if p.toolRules and p.toolRules[id]~=nil then count=count+1 end
+                end
+                local rowY=top+34+(i-1)*22
+                label(x+20,rowY,p.name,14,C.text,w-300)
+                label(x+w-272,rowY,p.profileReady==false and T("policy_pending") or T("policy_personal",count),13,count>0 and C.accent or C.muted,252)
+            end
+        end
         local awaitingFrame=not confirm.ready
         if button("confirm_cancel",x+w-246,y+h-53,102,38,T("cancel"),"plain",awaitingFrame,true) then confirm=nil;return end
         if button("confirm_accept",x+w-136,y+h-53,116,38,T("confirm"),"danger",awaitingFrame,true) then
@@ -1838,7 +1889,7 @@ function OSP.installClient()
         {"tools","tool_mode_role","tool_mode_role",aliases={en="role tools",pt="ferramentas por role",es="herramientas por rol"}},
         {"permissions","permission_view_expand","permission_view_expand"},
         {"activity","activity_search","activity_search",aliases={en="history | log",pt="historico | log",es="historial | log"}},
-        {"settings","language","settings_section_language"},{"settings","menu_key","rebind",nil,"shortcut"},
+        {"settings","my_access","settings_section_access",nil,"access"},{"settings","language","settings_section_language"},{"settings","menu_key","rebind",nil,"shortcut"},
         {"settings","view_mode","settings_section_view_mode"},{"settings","panel_behavior","settings_section_behavior"},
         {"settings","navigation_title","settings_section_navigation"},
         {"appearance","appearance",""},{"about","about",""},{"debug","debug",""},
