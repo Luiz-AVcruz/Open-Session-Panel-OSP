@@ -741,7 +741,13 @@ function OSP.installServer()
             for _,p in ipairs(roster()) do enforceTools(p) end
             return {affected=1,skipped=0,deleted=v.id}
         end,
-        {guard=function(v) if storedRole(v.id).version~=v.version then return "conflict" end end})
+        {guard=function(v)
+            if storedRole(v.id).version~=v.version then return "conflict" end
+            if v.toolRules~=nil then
+                local rules,exclusive=P.roleToolImpact(roleTools,v.id)
+                if rules~=v.toolRules or exclusive~=v.exclusive then return "tool_rules_changed" end
+            end
+        end})
     add("reset_player",nil,function(_,p)
         ammoController:stop(p,players[p].ammoRestore==true)
         strengthController:release(p,true)
@@ -1024,7 +1030,10 @@ function OSP.installServer()
             if action=="role_reset" then
                 if not role.initial then return "unavailable" end
                 proposed=role.initial.permissions
-            else proposed=P.resolve("guest",templates).permissions end
+            else
+                if roleTools[arg.id] and not P.allows(ceiling,"tool_policy",0,nil,actor) then return "denied" end
+                proposed=P.resolve("guest",templates).permissions
+            end
         elseif action=="reset_player" then
             current=playerRole(target).permissions
             proposed=P.resolve("guest",templates).permissions

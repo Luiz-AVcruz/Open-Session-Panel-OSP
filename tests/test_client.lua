@@ -1996,8 +1996,11 @@ do
     e.shared.osp.templates=e.OSP.Permissions.list({c1=role})
     w:tick('p');w:clickControl('tab_permissions')
     w:chooseRole('c1')
+    e.shared.osp.roleTools={c1={sledge='enabled',other='disabled'}}
     w:clickControl('permission_view_expand');w:clickControl('role_edit_custom');w:clickControl('role_editor_delete')
     local st=w:draw();check(st.permissionExpanded and st.confirm,'delete keeps editor behind confirmation')
+    eq(st.confirm.arg.toolRules,2);eq(st.confirm.arg.exclusive,1)
+    check(st.confirm.message:find(e.OSP.L('delete_last_release',1),1,true),'warn about lost exclusivity')
     check(st.controls.permission_view_close.disabled,'confirmation blocks expanded X')
     check(st.controls.role_editor_save.disabled,'confirmation blocks Save')
     w:clickControl('confirm_cancel');check(w:draw().permissionExpanded,'cancel returns to expanded draft')
@@ -2038,6 +2041,16 @@ do
     w:tick('p');w:clickControl('tab_permissions');w:chooseRole('c1')
     check(w:scrollTo('role_edit_custom').disabled,'delete-only role cannot edit')
     check(w:scrollTo('role_create_custom').disabled,'delete-only role cannot create')
+    e.shared.osp.roleTools={c1={sledge='enabled'},helper={sledge='enabled'}}
+    check(w:scrollTo('role_delete').disabled,'deleting a policy requires policy authority')
+    own.permissions.tool_policy=2
+    w:clickControl('role_delete')
+    local impact=w:draw().confirm
+    eq(impact.arg.toolRules,1);eq(impact.arg.exclusive,0)
+    check(impact.message:find(e.OSP.L('delete_tool_rules',1),1,true))
+    check(not impact.message:find(e.OSP.L('delete_last_release',0),1,true))
+    w:clickControl('confirm_cancel')
+    own.permissions.tool_policy=0;e.shared.osp.roleTools={}
     w:clickControl('role_delete');w:clickControl('confirm_accept')
     eq(w.sent[#w.sent].args[2],'role_delete','delete is available directly from preview');w:ack(false,'conflict')
     local guest=e.OSP.Permissions.default('guest');guest.permissions.restart=2

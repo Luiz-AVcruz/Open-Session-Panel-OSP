@@ -52,6 +52,33 @@ do
     eq(m.command(23,'heal',23),true)
 end
 
+-- Deleting a template cannot bypass tool policy authority.
+do
+    local w=fresh()
+    local role=create(w,{})
+    grant(w,{role_delete=2})
+    local v={id=role.id,version=role.version,toolRules=0,exclusive=0}
+    local function policy(id,mode)
+        eq(w.command(11,'role_tool_policy',0,{role=id,id='sledge',mode=mode}),true)
+    end
+    policy(role.id,'disabled')
+    denied(w,'role_delete',0,v)
+    eq(w.api.shared.osp.roleTools[role.id].sledge,'disabled')
+    policy(role.id,'enabled')
+    denied(w,'role_delete',0,{id=role.id,version=role.version})
+    eq(w.players[47].tools.sledge,false)
+    grant(w,{role_delete=2,tool_policy=2})
+    denied(w,'role_delete',0,v,'tool_rules_changed')
+    v.toolRules=1;v.exclusive=1
+    policy('helper','enabled')
+    denied(w,'role_delete',0,v,'tool_rules_changed')
+    eq(w.api.shared.osp.roleTools[role.id].sledge,'enabled')
+    v.exclusive=0
+    eq(w.command(23,'role_delete',0,v),true)
+    eq(w.api.shared.osp.roleTools[role.id],nil)
+    eq(w.players[47].tools.sledge,false,'the other release still restricts Guest')
+end
+
 -- Administrator is complete; legacy custom templates keep their stored grants.
 do
     local w,make=fresh();local P=w.api.OSP.Permissions

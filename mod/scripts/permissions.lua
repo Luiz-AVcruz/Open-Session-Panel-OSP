@@ -96,6 +96,21 @@ function P.allows(values,action,target,arg,actor)
     local value=values and values[key] or 0
     return value==2 or (value==1 and target==actor)
 end
+-- Count saved rules even when their tools are absent from the current map.
+function P.roleToolImpact(policies,id)
+    local count,exclusive=0,0
+    for tool,mode in pairs(policies[id] or {}) do
+        count=count+1
+        if mode=="enabled" then
+            local last=true
+            for other,entries in pairs(policies) do
+                if other~=id and entries[tool]=="enabled" then last=false;break end
+            end
+            if last then exclusive=exclusive+1 end
+        end
+    end
+    return count,exclusive
+end
 function P.validName(name)
     return type(name)=="string" and #name>=1 and #name<=40 and name:find("%S")~=nil
         and not name:find("[^ -~]") and name==name:match("^%s*(.-)%s*$")
