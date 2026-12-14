@@ -394,9 +394,6 @@ function OSP.installServer()
         if isHost(p) then role=false end
         for id in pairs(known) do reconcileTool(p,id,false,role) end
     end
-    local function policyKey(id)
-        return toolSave.."."..encoded(id)
-    end
     local function loadToolConflictModes()
         toolConflictModes={}
         for _,key in ipairs(ListKeys(toolConflictSave)) do
@@ -437,16 +434,18 @@ function OSP.installServer()
         end
         return ids
     end
-    local function setPolicy(id,mode)
+    local function setPolicy(id,mode,profiles)
+        local encodedId=encoded(id)
+        local key=toolSave.."."..encodedId
         local value,conflicts=nil,0
         if mode=="enabled" then value=true elseif mode=="disabled" then value=false end
         policies[id]=value
-        if value==nil then ClearKey(policyKey(id)) else SetInt(policyKey(id),value and 1 or 2) end
-        for _,profile in ipairs(ListKeys(profileSave:sub(1,-2))) do
-            local root=profileSave..profile.."."
-            ClearKey(root.."tools."..encoded(id))
-            for _,role in ipairs(ListKeys(root.."role_tool_grants")) do
-                ClearKey(root.."role_tool_grants."..role.."."..encoded(id))
+        if value==nil then ClearKey(key) else SetInt(key,value and 1 or 2) end
+        for _,profile in ipairs(profiles) do
+            local root=profile.path
+            ClearKey(root.."tools."..encodedId)
+            for _,role in ipairs(profile.roles) do
+                ClearKey(root.."role_tool_grants."..role.."."..encodedId)
             end
         end
         for _,p in ipairs(roster()) do
@@ -460,9 +459,15 @@ function OSP.installServer()
         return conflicts
     end
     local function policySelection(ids,mode)
+        if #ids==0 then return {affected=0,skipped=0,tools=0,inventoryConflicts=0} end
         local conflicts=0
-        for _,id in ipairs(ids) do conflicts=conflicts+setPolicy(id,mode) end
-        return {affected=#ids>0 and #roster() or 0,skipped=0,tools=#ids,inventoryConflicts=conflicts}
+        local profiles={}
+        for _,profile in ipairs(ListKeys(profileSave:sub(1,-2))) do
+            local path=profileSave..profile.."."
+            profiles[#profiles+1]={path=path,roles=ListKeys(path.."role_tool_grants")}
+        end
+        for _,id in ipairs(ids) do conflicts=conflicts+setPolicy(id,mode,profiles) end
+        return {affected=#roster(),skipped=0,tools=#ids,inventoryConflicts=conflicts}
     end
     local function teleport(p,destination)
         strengthController:release(p,true)

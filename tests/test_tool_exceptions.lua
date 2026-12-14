@@ -174,4 +174,30 @@ eq(legacy.api.shared.osp.players[2].toolGrants.gun,nil)
 check(not legacy.api.HasKey(profileTool(23,'gun')),'reset clears saved exceptions')
 eq(legacy.players[23].tools.gun,false,'global block remains after player reset')
 
+-- A policy batch enumerates profiles and role exception scopes once per batch.
+do
+    local catalog={}
+    for i=1,100 do catalog[i]=string.format('bulk_tool_%03d',i) end
+    local large=fixture('server')({catalog=catalog})
+    local api=large.api
+    for profile=1,50 do
+        local root='savegame.mod.osp_beta.players.p'..profile..'.'
+        for _,id in ipairs(catalog) do api.SetInt(root..'tools.'..encoded(id),3) end
+        api.SetBool(root..'role_tool_grants.helper.'..encoded(catalog[1]),true)
+    end
+    check(api.HasKey('savegame.mod.osp_beta.players.p1.role_tool_grants.helper.'..encoded(catalog[1])),
+        'fixture includes an offline role grant')
+    local listKeys=api.ListKeys
+    local calls=0
+    api.ListKeys=function(path) calls=calls+1;return listKeys(path) end
+    eq(large.command(11,'tool_policy_bulk',0,{category='all',mode='disabled'}),true)
+    eq(calls,51,'one profile scan and no repeated scans inside the batch')
+    for profile=1,50 do
+        local root='savegame.mod.osp_beta.players.p'..profile..'.'
+        for _,id in ipairs(catalog) do check(not api.HasKey(root..'tools.'..encoded(id)),'offline personal choice is cleared') end
+        check(not api.HasKey(root..'role_tool_grants.helper.'..encoded(catalog[1])),'offline role exception is cleared')
+    end
+    print('PASS bulk policy ListKeys calls: '..calls..' for 100 tools and 50 profiles (was 5100)')
+end
+
 print('PASS: '..count..' tool exception assertions')
