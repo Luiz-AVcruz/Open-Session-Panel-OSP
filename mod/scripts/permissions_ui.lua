@@ -51,6 +51,7 @@ local function copyDraft(role)
     for _,spec in ipairs(P.spec) do
         if value.permissions[spec.id]==nil then value.permissions[spec.id]=0 end
     end
+    value.effects=value.effects or {}
     return value
 end
 
@@ -205,6 +206,7 @@ local function lookup(roles,id)
     for _,role in ipairs(roles) do if role.id==id then return role end end
 end
 
+local roleEffects={"god","fly","noclip","freeze","strength","ammo","speed"}
 local function changed(role)
     if not draft then return false end
     if draft.id~=role.id or draft.name~=P.name(role) or draft.version~=role.version then return true end
@@ -212,6 +214,9 @@ local function changed(role)
     local rolePermissions=role.permissions or {}
     for _,spec in ipairs(P.spec) do
         if (draftPermissions[spec.id] or 0)~=(rolePermissions[spec.id] or 0) then return true end
+    end
+    for _,key in ipairs(roleEffects) do
+        if (draft.effects or {})[key]~=(role.effects or {})[key] then return true end
     end
     return false
 end
@@ -374,6 +379,48 @@ local function drawPermissionGroups(api,T,role,width,editing,pending,top)
         end
     end
     return y-startY
+end
+
+local function drawRoleEffects(api,T,role,width,y,editing)
+    local effects=role.effects or {}
+    api.label(0,y,T("role_effects_title"),17,width)
+    y=y+25
+    if not editing then
+        local active={}
+        for _,id in ipairs(roleEffects) do
+            if effects[id] then
+                local suffix=id=="speed" and string.format(" %.3g×",effects.speed) or ""
+                active[#active+1]=T("permission_"..id)..suffix
+            end
+        end
+        return y+api.paragraph(0,y,#active>0 and table.concat(active,", ") or T("role_effect_none"),14,width)+8
+    end
+    y=y+api.paragraph(0,y,T("role_effects_help"),13,width)+10
+    local pending=isPending(api)
+    for _,id in ipairs(roleEffects) do
+        local value=effects[id]
+        local function choice(suffix,x,w,text,nextValue)
+            local proposed={id=role.id,permissions=role.permissions,effects=OSP.copy(effects)}
+            proposed.effects[id]=nextValue
+            if nextValue and id=="fly" then proposed.effects.noclip=nil end
+            if nextValue and id=="noclip" then proposed.effects.fly=nil end
+            if api.button("role_effect_"..id..suffix,x,y,w,32,text,value and suffix=="" and "active" or "outlined",
+                pending or not canSaveRole(api,proposed)) then
+                draft.effects=proposed.effects
+                search.blur();capturingName=false
+            end
+        end
+        local label=T("permission_"..id).." · "
+        if id=="speed" then
+            choice("_down",0,38,"−",math.max(.5,(value or 1)-.25))
+            choice("",42,width-84,label..(value and string.format("%.3g×",value) or T("role_effect_default")),not value and 1 or nil)
+            choice("_up",width-38,38,"+",math.min(3,(value or 1)+.25))
+        else
+            choice("",0,width,label..T(value and "effects_on_load_on" or "effects_on_load_off"),not value or nil)
+        end
+        y=y+37
+    end
+    return y
 end
 
 local function drawSearch(api,T,x,y,width,reserveRight)
@@ -691,7 +738,8 @@ local function drawExpandedPermissionList(api,T,role,x,y,width,bottom,editing)
     api.label(x,y,T("role_preview_title",P.name(contentRole)),17,width)
     y=y+25
     drawExpandedViewport(api,x,y,width,bottom,function()
-        return drawPermissionGroups(api,T,contentRole,width,editing,isPending(api))
+        local groupsHeight=drawPermissionGroups(api,T,contentRole,width,editing,isPending(api))
+        return drawRoleEffects(api,T,contentRole,width,groupsHeight+8,editing)
     end)
 end
 
@@ -729,7 +777,9 @@ local function drawExpandedNarrow(api,T,roles,player,role,width,height,top)
         selectedTargets,selectedArg=targets,arg
         api.label(0,y,T("role_preview_title",P.name(selectedRole)),17,width)
         y=y+25
-        return y+drawPermissionGroups(api,T,selectedRole,width,false,isPending(api),y)
+        local groupsHeight=drawPermissionGroups(api,T,selectedRole,width,false,isPending(api),y)
+        y=y+groupsHeight+8
+        return drawRoleEffects(api,T,selectedRole,width,y,false)
     end
     drawExpandedViewport(api,0,top,width,math.max(top,applyY),drawManagementAndPermissions)
     role=lookup(roles,selected) or role

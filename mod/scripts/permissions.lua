@@ -42,6 +42,22 @@ function P.normalize(values)
     for key in pairs(values) do if not known[key] then return nil end end
     return result
 end
+function P.validEffects(effects)
+    if effects==nil then return true end
+    if type(effects)~="table" or effects.fly and effects.noclip then return false end
+    for key,value in pairs(effects) do
+        if key=="speed" then
+            if not OSP.finite(value) or value<0.5 or value>3 then return false end
+        elseif not OSP.Collective.effects[key] or value~=true then return false end
+    end
+    return true
+end
+function P.effectsWithin(effects,permissions)
+    for key in pairs(effects or {}) do
+        if not permissions or permissions[key]~=2 then return false end
+    end
+    return true
+end
 local function preset(id,values)
     local permissions=P.normalize(values)
     return {id=id,nameKey="role_"..id,builtin=true,version=0,permissions=permissions,
@@ -125,6 +141,9 @@ function P.within(grants,ceiling)
         if (grants[spec.id] or 0)>(ceiling[spec.id] or 0) then return false end
     end
     return true
+end
+function P.roleWithin(role,ceiling)
+    return P.within(role.permissions,ceiling) and P.effectsWithin(role.effects,ceiling)
 end
 function P.canManageRoles(values)
     for _,id in ipairs({"role_assign","role_create","role_edit","role_delete"}) do
