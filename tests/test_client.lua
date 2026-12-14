@@ -1983,7 +1983,7 @@ do
 end
 -- Expanded Permissions draws outside the normal panel and preserves local work.
 for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
- for _,language in ipairs({'en','pt'}) do
+ for _,language in ipairs({'en','pt','es'}) do
     local w=world(unpack(size));local e=w.api;w.reg['savegame.mod.osp_beta.language']=language
     e.shared.osp.templates=e.OSP.Permissions.list({})
     w:tick('p');w:clickControl('tab_permissions');w:clickControl('permission_view_expand')
@@ -2013,6 +2013,11 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     w:clickControl('permission_group_players')
     local r=w:draw().controls.role_scope_heal_2
     check(r and r.disabled,'pending save blocks permission mutations but allows search/groups')
+    for _,key in ipairs({'permission_scope_off','permission_scope_self','permission_scope_any'}) do
+        local found=false
+        for _,text in ipairs(w.texts) do if text==e.OSP.L(key) then found=true end end
+        check(found,'uncut scope caption '..language..' '..key..' at '..size[1])
+    end
     local req=w.sent[#w.sent]
     e.client.ospResult(false,'conflict',{},req.args[5])
     check(w:draw().permissionExpanded,'conflict keeps the expanded draft open')

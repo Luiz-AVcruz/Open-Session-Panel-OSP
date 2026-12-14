@@ -962,6 +962,24 @@ function OSP.installClient()
             panel=function(x,y,w,h)
                 rect(x,y,w,h,C.side);rect(x,y,w,1,C.line)
             end,
+            buttonWidth=function(text)
+                UiPush();UiFont("regular.ttf",17)
+                local width=UiGetTextSize(text)
+                UiPop()
+                return math.ceil(width)+22
+            end,
+            scopeRow=function(y,w,title,scope,value)
+                local stacked=w<470
+                local h=stacked and 50 or 32
+                local x=stacked and 12 or w-208
+                local sy=stacked and y+25 or y+7
+                local tone=value==0 and C.muted or value==1 and C.accent or C.success
+                rect(0,y,w,h-1,C.side)
+                label(12,y+(stacked and 3 or 6),title,16,C.text,stacked and w-24 or x-24)
+                rect(x,sy+6,6,6,tone)
+                label(x+14,sy,scope,14,tone,w-x-24)
+                return h
+            end,
             selectionRow=function(id,x,y,w,h,name,role,checked,disabled)
                 local clicked=button(id,x,y,w,h,"","plain",disabled or (expanded and confirm~=nil),expanded)
                 local edge=checked and C.accent or C.muted
@@ -996,8 +1014,8 @@ function OSP.installClient()
                 UiPop();mouseX,mouseY,drawOx,drawOy,clip=oldX,oldY,oldOx,oldOy,oldClip
                 if contentHeight>h then
                     local thumb=math.max(24,h*h/contentHeight)
-                    rect(x+w-3,y,2,h,C.line)
-                    rect(x+w-4,y+(h-thumb)*math.min(1,offset/(contentHeight-h)),4,thumb,C.muted)
+                    rect(x+w+7,y,2,h,C.line)
+                    rect(x+w+6,y+(h-thumb)*math.min(1,offset/(contentHeight-h)),4,thumb,C.muted)
                 end
                 return contentHeight
             end,
@@ -2119,13 +2137,15 @@ function OSP.installClient()
         UiPush();UiTranslate(x,y);UiAlign("left top");UiWindow(w,h,true)
         layout={w=w,h=h,ox=x,oy=y,contentW=w-40,contentH=h-40,permissionModal=true}
         mouseX,mouseY=mx-x,my-y;drawOx,drawOy=x,y;clip={x=0,y=0,w=w,h=h}
-        rect(0,0,w,h,C.side);rect(0,0,w,3,C.accent)
+        rect(0,0,w,h,{C.back[1],C.back[2],C.back[3],1})
+        rect(0,0,w,58,C.side);rect(0,0,w,3,C.accent)
+        rect(0,58,w,1,C.line)
         UiPush();UiTranslate(20,16)
         mouseX,mouseY=mouseX-20,mouseY-16;drawOx,drawOy=x+20,y+16
         clip={x=0,y=0,w=w-40,h=h-52}
         OSP.PermissionUI.drawExpanded(permissionAPI(roster(),true),state() and state().templates,nil,w-40,h-52)
         UiPop();mouseX,mouseY=mx-x,my-y;drawOx,drawOy=x,y;clip={x=0,y=0,w=w,h=h}
-        if button("permission_view_close",w-54,12,36,34,"X","outlined",confirm~=nil,true) then OSP.PermissionUI.closeExpanded() end
+        if button("permission_view_close",w-54,16,36,34,"X","outlined",confirm~=nil,true) then OSP.PermissionUI.closeExpanded() end
         if status and GetTime()<statusUntil then label(20,h-20,status,13,C[statusTone or "accent"],w-40) end
         drawModal()
         UiPop()

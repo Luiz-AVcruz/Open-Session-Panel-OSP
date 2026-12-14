@@ -97,6 +97,7 @@ local function world(registry)
         api.paragraphs[#api.paragraphs+1]={x=x,y=y,text=tostring(value),size=size,width=width}
         return 18
     end
+    function api.buttonWidth(text) return #text*9+22 end
     function api.button(id,x,y,w,h,value,style,disabled)
         api.controls[id]={x=x,y=y,w=w,h=h,text=value,style=style,disabled=disabled==true}
         if api.click==id then
@@ -266,6 +267,10 @@ do
     local api=advanced(w,roles,1000)
     local labels={}
     for _,label in ipairs(api.labels) do labels[label.text]=label.y end
+    eq(api.controls.permission_view_search.style,"outlined","search is visibly framed when idle")
+    eq(api.controls.role_create_custom.style,"outlined","Create is distinct from its background")
+    eq(api.controls.role_edit_custom.style,"outlined","Edit is distinct from its background")
+    eq(api.controls.permission_view_search.x,api.viewports[1].x,"wide search aligns with permission list")
     check(labels["Assign a role"]~=nil,"expanded view labels player assignment")
     check(labels["Manage role"]~=nil,"expanded view labels role template management")
     check(labels["Permissions: Guest"]~=nil,"expanded view labels role permissions")

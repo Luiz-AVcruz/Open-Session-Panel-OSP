@@ -248,10 +248,10 @@ local function prepareRoles(roles)
     return roles,role
 end
 
-local function scopeString(value)
-    if value==0 then return "permission_scope_off" end
-    if value==1 then return "permission_scope_self" end
-    return "permission_scope_any"
+local function scopeLabel(T,target,value)
+    if value==0 then return T("permission_scope_off") end
+    if value==1 then return T("permission_scope_self") end
+    return T(target and "permission_scope_any" or "permission_scope_on")
 end
 
 local function canSetScope(api,spec,value)
@@ -261,52 +261,51 @@ local function canSetScope(api,spec,value)
     return canSaveRole(api,proposed)
 end
 
-local function drawScopeRow(api,T,spec,value,width,y,editing,pending)
+local function scopeLayout(api,T,width,target)
+    local layout={values=target and {0,1,2} or {0,2},sizes={}}
+    local total=0
+    for _,scope in ipairs(layout.values) do
+        local text=scopeLabel(T,target,scope)
+        local size=math.max(110,api.buttonWidth(text))
+        layout.sizes[scope]=size
+        total=total+size+4
+    end
+    total=total-4
+    layout.vertical=total>width
+    layout.below=width<620 or width-total<260
+    layout.x=layout.below and 0 or width-total
+    layout.extra=layout.below and (width-total)/#layout.values or 0
+    return layout
+end
+
+local function drawScopeRow(api,T,spec,value,width,y,layout,pending)
     local title=T("permission_"..spec.id)
-    local narrow=width<620
-    local scopeValues=spec.target and {0,1,2} or {0,2}
-    if narrow then
-        api.label(0,y,title,16,width)
-        if editing then
-            local by=y+25;local gap=4;local buttonWidth=(width-gap*(#scopeValues-1))/#scopeValues
-            for i,scope in ipairs(scopeValues) do
-                local x=(i-1)*(buttonWidth+gap)
-                if api.button("role_scope_"..spec.id.."_"..scope,x,by,buttonWidth,32,
-                    T(scope==0 and "permission_scope_off" or scope==1 and "permission_scope_self" or spec.target and "permission_scope_any" or "permission_scope_on"),
-                    value==scope and "active" or "outlined",pending or not canSetScope(api,spec,scope)) then
-                    draft.permissions[spec.id]=scope;search.blur();capturingName=false
-                end
-            end
-            return 63
+    if not layout then
+        local scope=scopeLabel(T,spec.target,value)
+        if api.scopeRow then return api.scopeRow(y,width,title,scope,value) end
+        -- Settings uses a compact, text-only list for personal access.
+        if width<620 then
+            api.label(0,y,title,16,width)
+            api.label(0,y+23,scope,14,width)
+            return 44
         end
-        local scopeKey=value==0 and "permission_scope_off" or value==1 and "permission_scope_self"
-            or spec.target and "permission_scope_any" or "permission_scope_on"
-        api.label(0,y+23,T(scopeKey),14,width)
-        return 44
+        api.label(0,y+7,title,16,width-190)
+        api.label(width-184,y+7,scope,14,184)
+        return 34
     end
 
-    if editing then
-        local controlWidth=spec.target and math.min(336,math.max(240,width-260)) or math.min(230,math.max(164,width-300))
-        local labelWidth=math.max(140,width-controlWidth-12)
-        api.label(0,y+8,title,16,labelWidth)
-        local gap=4;local buttonWidth=(controlWidth-gap*(#scopeValues-1))/#scopeValues
-        for i,scope in ipairs(scopeValues) do
-            local x=labelWidth+12+(i-1)*(buttonWidth+gap)
-            local key=scope==0 and "permission_scope_off" or scope==1 and "permission_scope_self"
-                or spec.target and "permission_scope_any" or "permission_scope_on"
-            if api.button("role_scope_"..spec.id.."_"..scope,x,y,buttonWidth,34,T(key),
-                value==scope and "active" or "outlined",pending or not canSetScope(api,spec,scope)) then
-                draft.permissions[spec.id]=scope;search.blur();capturingName=false
-            end
+    local x=layout.x
+    local by=y+(layout.below and 25 or 0)
+    api.label(0,y+(layout.below and 0 or 8),title,16,layout.below and width or x-12)
+    for _,scope in ipairs(layout.values) do
+        local bw=layout.vertical and width or layout.sizes[scope]+layout.extra
+        if api.button("role_scope_"..spec.id.."_"..scope,x,by,bw,34,
+            scopeLabel(T,spec.target,scope),value==scope and "active" or "outlined",pending or not canSetScope(api,spec,scope)) then
+            draft.permissions[spec.id]=scope;search.blur();capturingName=false
         end
-        return 42
+        if layout.vertical then by=by+38 else x=x+bw+4 end
     end
-
-    local scopeKey=value==0 and "permission_scope_off" or value==1 and "permission_scope_self"
-        or spec.target and "permission_scope_any" or "permission_scope_on"
-    api.label(0,y+7,title,16,width-190)
-    api.label(width-184,y+7,T(scopeKey),14,184)
-    return 34
+    return by-y+(layout.vertical and 4 or 42)
 end
 
 function UI.drawAccess(api,T,permissions,width,y)
@@ -352,12 +351,14 @@ local function drawPermissionGroups(api,T,role,width,editing,pending,top)
         api.label(0,y,T("permission_search_empty"),15,width)
         return 28
     end
+    local targeted=editing and scopeLayout(api,T,width,true)
+    local global=editing and scopeLayout(api,T,width,false)
     for _,group in ipairs(groups) do
         local id=group.category.id
         local countText=tostring(#group.matched)
         if search.query~="" then countText=countText.."/"..#group.specs end
         local headerText=T("permission_category_"..id).." ("..countText..")"
-        if api.button("permission_group_"..id,0,y,width,36,"","outlined",false) then
+        if api.button("permission_group_"..id,0,y,width,36,"",groupExpanded[id] and "active" or "outlined",false) then
             groupExpanded[id]=not groupExpanded[id]
             if type(SetString)=="function" then SetString(groupRoot..id,groupExpanded[id] and "1" or "0") end
             search.blur();capturingName=false
@@ -365,17 +366,16 @@ local function drawPermissionGroups(api,T,role,width,editing,pending,top)
         if api.image then
             api.image(8,y+10,groupExpanded[id] and "MOD/ui/section-down.png" or "MOD/ui/section-right.png")
         end
-        api.label(32,y+8,headerText,16,width-40)
+        api.label(32,y+8,headerText,16,width-40,false,true)
         y=y+42
         if groupExpanded[id] then
-            local descriptionHeight=api.paragraph(0,y,T("permission_category_"..id.."_help"),14,width)
+            local descriptionHeight=api.paragraph(10,y,T("permission_category_"..id.."_help"),14,width-20)
             y=y+(descriptionHeight or 18)+4
             for _,spec in ipairs(group.matched) do
                 local value=role.permissions and role.permissions[spec.id] or 0
-                y=y+drawScopeRow(api,T,spec,value,width,y,editing,pending)
-                y=y+3
+                y=y+drawScopeRow(api,T,spec,value,width,y,spec.target and targeted or global,pending)
             end
-            y=y+5
+            y=y+8
         end
     end
     return y-startY
@@ -394,7 +394,7 @@ function UI.effectSummary(T,effects)
 end
 local function drawRoleEffects(api,T,role,width,y,editing)
     local effects=role.effects or {}
-    api.label(0,y,T("role_effects_title"),17,width)
+    api.label(0,y,T("role_effects_title"),17,width,false,true)
     y=y+25
     if not editing then
         local summary=UI.effectSummary(T,effects)
@@ -440,10 +440,10 @@ local function drawSearch(api,T,x,y,width,reserveRight)
     local shown=search.query
     if shown=="" then shown=T("permission_search") end
     if search.focused then shown=shown.."_" end
-    if api.button("permission_view_search",x,y,inputWidth,34,shown,search.focused and "active" or "plain",false) then
+    if api.button("permission_view_search",x,y,inputWidth,34,shown,search.focused and "active" or "outlined",false) then
         capturingName=false;search.focused=true
     end
-    if api.button("permission_view_search_clear",clearX,y,clearWidth,34,T("role_targets_clear"),"plain",search.query=="") then
+    if api.button("permission_view_search_clear",clearX,y,clearWidth,34,T("role_targets_clear"),"outlined",search.query=="") then
         search.clear();capturingName=false;search.blur();expandedScroll=0
     end
     return y+43
@@ -508,12 +508,12 @@ local function drawRoleActions(api,T,roles,role,width,y)
     local resetPayload={id=role.id,version=role.version}
     local resetDisabled=isPending(api) or not can(api,"role_reset",0,resetPayload)
     local deleteDisabled=role.builtin or isPending(api) or not can(api,"role_delete",0,{id=role.id,version=role.version})
-    local half=(width-4)/2
+    local half=(width-8)/2
     local function drawCreate(x,w,buttonY)
-        if api.button("role_create_custom",x,buttonY,w,36,T("role_create_short"),"plain",createDisabled) then createRole(api,T,roles,role) end
+        if api.button("role_create_custom",x,buttonY,w,36,T("role_create_short"),"outlined",createDisabled) then createRole(api,T,roles,role) end
     end
     local function drawEdit(x,w,buttonY)
-        if api.button("role_edit_custom",x,buttonY,w,36,T("role_edit_short"),"plain",editDisabled) then enterExistingEdit(role,api) end
+        if api.button("role_edit_custom",x,buttonY,w,36,T("role_edit_short"),"outlined",editDisabled) then enterExistingEdit(role,api) end
     end
     local function drawReset(x,w,buttonY)
         if api.button("role_reset",x,buttonY,w,36,T("role_reset_short"),"danger",resetDisabled) then
@@ -528,11 +528,11 @@ local function drawRoleActions(api,T,roles,role,width,y)
         end
     end
     drawCreate(0,half,y)
-    drawEdit(half+4,half,y)
-    drawReset(0,half,y+40)
-    drawDelete(half+4,half,y+40)
-    local helpHeight=api.paragraph(0,y+84,T("role_create_help",P.name(role)),13,width)
-    return y+84+(helpHeight or 18)+8
+    drawEdit(half+8,half,y)
+    drawReset(0,half,y+44)
+    drawDelete(half+8,half,y+44)
+    local helpHeight=api.paragraph(0,y+88,T("role_create_help",P.name(role)),13,width)
+    return y+88+(helpHeight or 18)+8
 end
 
 local function selectionCount()
@@ -567,11 +567,11 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     batchPage=math.max(1,math.min(pages,batchPage))
     local wide=width>=720
     local listWidth=wide and width-344 or width
-    local listHeight=#players==0 and 128 or 88+math.min(rows,#players)*46+(pages>1 and 38 or 0)+16
+    local listHeight=#players==0 and 94 or 88+math.min(rows,#players)*46+(pages>1 and 38 or 0)+16
     local roleWidth=wide and 320 or width
     local roleX=wide and listWidth+24 or 0
     local roleY=wide and y or y+listHeight+18
-    local roleHeight=includeApply and 172 or 116
+    local roleHeight=(includeApply and 172 or 116)-(#players==0 and 30 or 0)
     if api.panel then
         api.panel(0,y,listWidth,listHeight)
         api.panel(roleX,roleY,roleWidth,roleHeight)
@@ -596,7 +596,7 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
                 if eligible(p) then batchSelection[batchKey(p,namespace)]={id=p.id,join=p.profileChallenge,host=namespace} end
             end
         end
-        if api.button("permission_view_clear",164,y+42,90,32,T("role_targets_clear"),"plain",waiting or selectionCount()==0) then batchSelection={} end
+        if api.button("permission_view_clear",164,y+42,90,32,T("role_targets_clear"),"outlined",waiting or selectionCount()==0) then batchSelection={} end
         local first=(batchPage-1)*rows+1
         for i=first,math.min(#players,first+rows-1) do
             local p=players[i];local key=batchKey(p,namespace);local checked=batchSelection[key]~=nil
@@ -628,15 +628,15 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     local arg=type(api.groupAssignment)=="function" and api.groupAssignment(role.id,rpcTargets,role.version) or nil
     local hint=#targets>0 and T("role_targets_eligible",#targets)
         or selectionCount()>0 and T("role_targets_unchanged") or T("role_targets_hint")
-    api.label(roleX+16,roleY+92,hint,13,roleWidth-32,true)
-    if includeApply then drawAssignmentApply(api,T,role,targets,arg,roleX+16,roleY+124,roleWidth-32) end
+    if #players>0 then api.label(roleX+16,roleY+92,hint,13,roleWidth-32,true) end
+    if includeApply then drawAssignmentApply(api,T,role,targets,arg,roleX+16,roleY+roleHeight-48,roleWidth-32) end
     return role,math.max(y+listHeight,roleY+roleHeight)+12,targets,arg
 end
 
 local function drawAssignmentManagement(api,T,roles,player,width,y,includeApply,rows)
     api.label(0,y,T("role_assignment_title"),18,width,false,true)
     local role,bottom,targets,arg=drawUnifiedAssignment(api,T,roles,player,width,y+27,{apply=includeApply,rows=rows or 4})
-    api.label(0,bottom+6,T("role_custom_section"),18,width)
+    api.label(0,bottom+6,T("role_custom_section"),18,width,false,true)
     bottom=drawRoleActions(api,T,roles,role,width,bottom+35)
     return role,bottom,targets,arg
 end
@@ -651,7 +651,7 @@ local function drawEditActions(api,T,role,width,y,fixedY)
     local waiting=isPending(api)
     local baseY=fixedY or y
     local half=(width-8)/2
-    if api.button("role_editor_discard",0,baseY,half,36,T("role_editor_discard"),"plain",waiting) then
+    if api.button("role_editor_discard",0,baseY,half,36,T("role_editor_discard"),"outlined",waiting) then
         discardDraft(api)
         return true
     end
@@ -663,7 +663,7 @@ local function drawEditActions(api,T,role,width,y,fixedY)
     if not fixedY then y=baseY+43 end
     if not isNew then
         local reloadY=fixedY and fixedY+42 or y
-        if api.button("role_editor_reload",0,reloadY,half,36,T("role_editor_reload"),"plain",
+        if api.button("role_editor_reload",0,reloadY,half,36,T("role_editor_reload"),"outlined",
             waiting or not canSaveRole(api,role) or not changed(role)) then
             draft=copyDraft(role);capturingName=false;search.blur();expandedContentHeight=0
             resetScroll(api)
@@ -694,7 +694,7 @@ local function drawCompact(api,T,roles,player,width,role)
         api.label(0,y+28,draft.name,16,width)
         local half=(width-8)/2
         if api.button("permission_view_resume",0,y+58,half,36,T("role_continue_edit"),"active",false) then UI.openExpanded() end
-        if api.button("role_editor_discard",half+8,y+58,half,36,T("role_editor_discard"),"plain",isPending(api)) then discardDraft(api) end
+        if api.button("role_editor_discard",half+8,y+58,half,36,T("role_editor_discard"),"outlined",isPending(api)) then discardDraft(api) end
         return y+108
     end
     local rows=6
@@ -710,7 +710,7 @@ local function drawCompact(api,T,roles,player,width,role)
 end
 
 local function drawExpandedEditorIdentity(api,T,role,width,y)
-    api.label(0,y,T(draft.id=="" and "role_editor_create_title" or "role_editor_edit_title"),18,width)
+    api.label(0,y,T(draft.id=="" and "role_editor_create_title" or "role_editor_edit_title"),18,width,false,true)
     y=y+25
     api.label(0,y,draft.id=="" and T("role_editor_based_on",P.name(role)) or T("role_editor_save_effect"),13,width)
     y=y+21
@@ -719,7 +719,7 @@ local function drawExpandedEditorIdentity(api,T,role,width,y)
     local waiting=isPending(api)
     if waiting then capturingName=false end
     local shown=draft.name..(capturingName and "_" or "")
-    if api.button("role_editor_name",0,y,width,34,shown,capturingName and "active" or "plain",
+    if api.button("role_editor_name",0,y,width,34,shown,capturingName and "active" or "outlined",
         waiting or not canSaveRole(api,draft)) then
         search.blur();capturingName=true
     end
@@ -750,7 +750,7 @@ end
 
 local function drawExpandedPermissionList(api,T,role,x,y,width,bottom,editing)
     local contentRole=editing and draft or role
-    api.label(x,y,T("role_preview_title",P.name(contentRole)),17,width)
+    api.label(x,y,T("role_preview_title",P.name(contentRole)),18,width,false,true)
     y=y+25
     drawExpandedViewport(api,x,y,width,bottom,function()
         local groupsHeight=drawPermissionGroups(api,T,contentRole,width,editing,isPending(api))
@@ -758,10 +758,8 @@ local function drawExpandedPermissionList(api,T,role,x,y,width,bottom,editing)
     end)
 end
 
-local function drawExpandedWide(api,T,roles,player,role,width,height,top)
-    local gap=16
-    local managerWidth=math.min(360,math.max(300,math.floor(width*0.34)))
-    local listX=managerWidth+gap
+local function drawExpandedWide(api,T,roles,player,role,width,height,top,listX)
+    local managerWidth=listX-16
     local listWidth=math.max(0,width-listX)
     if view=="edit" and draft then
         local y=drawExpandedEditorIdentity(api,T,role,managerWidth,top)
@@ -790,7 +788,7 @@ local function drawExpandedNarrow(api,T,roles,player,role,width,height,top)
     local function drawManagementAndPermissions()
         local selectedRole,y,targets,arg=drawAssignmentManagement(api,T,roles,player,width,0,false,3)
         selectedTargets,selectedArg=targets,arg
-        api.label(0,y,T("role_preview_title",P.name(selectedRole)),17,width)
+        api.label(0,y,T("role_preview_title",P.name(selectedRole)),18,width,false,true)
         y=y+25
         local groupsHeight=drawPermissionGroups(api,T,selectedRole,width,false,isPending(api),y)
         y=y+groupsHeight+8
@@ -804,8 +802,10 @@ end
 local function drawExpanded(api,T,roles,player,role,width,height)
     local waiting=isPending(api)
     if waiting and capturingName then capturingName=false end
-    local top=drawSearch(api,T,0,0,width,60)+4
-    if width>=760 and (view=="edit" or height>=620) then drawExpandedWide(api,T,roles,player,role,width,height,top)
+    local searchX=width>=760 and math.min(360,math.max(300,math.floor(width*0.34)))+16 or 0
+    if searchX>0 then api.label(0,4,T("permissions"),22,searchX-16,false,true) end
+    local top=drawSearch(api,T,searchX,0,width-searchX,60)+(searchX>0 and 12 or 4)
+    if width>=760 and (view=="edit" or height>=620) then drawExpandedWide(api,T,roles,player,role,width,height,top,searchX)
     else drawExpandedNarrow(api,T,roles,player,role,width,height,top) end
 end
 
