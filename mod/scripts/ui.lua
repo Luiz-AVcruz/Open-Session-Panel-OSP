@@ -209,7 +209,8 @@ function OSP.installClient()
             and not GetBool("game.map.enabled") and IsPlayerValid(me)
             and GetPlayerHealth(me)>0 and GetPlayerVehicle(me)==0 and GetPlayerScreen(me)==0
     end
-    local function setStatus(s,seconds) status=s;statusUntil=GetTime()+(seconds or 5) end
+    local statusTone
+    local function setStatus(s,seconds,tone) status=s;statusTone=tone;statusUntil=GetTime()+(seconds or 5) end
     local function roleExists(id,version)
         for _,role in ipairs(state() and state().templates or OSP.Permissions.list({})) do
             if role.id==id then return version==nil or version==role.version end
@@ -364,7 +365,7 @@ function OSP.installClient()
         UiText(value);UiPop()
     end
     local function inside(x,y,w,h,mx,my) return mx>=x and my>=y and mx<x+w and my<y+h end
-    local function button(id,x,y,w,h,value,kind,disabled,modal)
+    local function button(id,x,y,w,h,value,kind,disabled,modal,icon)
         disabled=disabled or not permittedControl(id) or (dropdown~=nil and not dropdownDrawing and id~=dropdown.id) or ((confirm~=nil or movementSettings~=nil or toolsPopup~=nil or collectivePopup~=nil or permissionExpanded()) and not modal)
         if search.actions.open and id~="close" and not id:match("^action_search") then disabled=true end
         if search.actions.jump==id and clip then
@@ -392,13 +393,13 @@ function OSP.installClient()
             if contextChange then OSP.NumberInput.cancel() else OSP.NumberControl.beforeAction() end
             shortcuts.cancel();capturing=false;search.tools.blur();search.activity.search.blur()
         end
-        local col,edge=OSP.Theme.buttonPaint(C,kind,hover,clicked)
+        local col,edge=OSP.Theme.buttonPaint(C,kind,hover,clicked,controlDisabled)
         if col then rect(x,y,w,h,col) end
         if edge then
             rect(x,y,w,1,edge);rect(x,y+h-1,w,1,edge)
             rect(x,y,1,h,edge);rect(x+w-1,y,1,h,edge)
         end
-        if kind=="active" then rect(x,y,3,h,C.accent) end
+        if kind=="active" then rect(x,y,3,h,controlDisabled and C.disabled or C.accent) end
         if search.actions.jump==id and GetTime()<search.actions.untilTime then
             rect(x,y,w,2,C.accent);rect(x,y+h-2,w,2,C.accent)
         end
@@ -406,7 +407,20 @@ function OSP.installClient()
         if kind=="recovery" then textColor={1,1,1,1} end
         local compact=id:match("^tab_") and w<140
         local inset,size=compact and 5 or 10,compact and 14 or 17
-        label(x+inset,y+(h-size)/2,value,size,textColor,w-2*inset)
+        if icon then
+            local left,center=x+(w-18)/2,y+h/2
+            for i=-1,1 do
+                local row=center+i*6
+                if icon=="list" then
+                    rect(left,row-1,3,3,textColor);rect(left+6,row-1,12,2,textColor)
+                else
+                    rect(left,row-1,18,2,textColor)
+                    rect(left+(i==0 and 11 or 3),row-2,4,5,textColor)
+                end
+            end
+        else
+            label(x+inset,y+(h-size)/2,value,size,textColor,w-2*inset)
+        end
         local x0,y0,x1,y1=x,y,x+w,y+h
         if clip then x0=math.max(x0,clip.x);y0=math.max(y0,clip.y);x1=math.min(x1,clip.x+clip.w);y1=math.min(y1,clip.y+clip.h) end
         controls[id]={x=drawOx+x0,y=drawOy+y0,w=math.max(0,x1-x0),h=math.max(0,y1-y0),disabled=controlDisabled}
@@ -465,10 +479,11 @@ function OSP.installClient()
                 textX=drawOx+x+geometry.textX,textW=geometry.textW}
         end
     end
-    local function title(name,subtitle)
-        label(0,0,name,25,C.text,layout.contentW,true)
-        if subtitle then label(0,33,subtitle,15,C.muted,layout.contentW) end
-        rect(0,62,layout.contentW,1,C.line)
+    local function title(name,subtitle,width)
+        width=width or layout.contentW
+        label(0,0,name,25,C.text,width,true)
+        if subtitle then label(0,33,subtitle,15,C.muted,width) end
+        rect(0,subtitle and 62 or 40,layout.contentW,1,C.line)
     end
     local function page(key,n,per,x,y)
         local last=math.max(1,math.ceil(n/per));pages[key]=math.max(1,math.min(last,pages[key] or 1))
@@ -483,10 +498,6 @@ function OSP.installClient()
         validateSelection()
         if not selected and #list>0 then selectPlayer(findPlayer(me) and me or list[1].id) end
         return findPlayer(selected)
-    end
-    local function actionForPlayer(p,verb,caption,value,kind)
-        if verb=="kill" then ask("kill",p.id,nil,T("confirm_kill",utf8clip(p.name,24)))
-        else command(verb,p.id,value) end
     end
     local function checkboxButton(id,x,y,w,h,text,checked,disabled)
         local clicked=button(id,x,y,w,h,"",checked and "active" or "outlined",disabled)
@@ -676,29 +687,34 @@ function OSP.installClient()
             y=y+5
         end
 
-        local actions={"god","fly","noclip","freeze","strength","ammo","heal","bring"}
-        local cols=w>=520 and 2 or 1;local gap=8;local bw=(w-gap*(cols-1))/cols
+        local actions={"heal","bring","god","freeze","fly","noclip","strength","ammo"}
+        local cols=w>=660 and 2 or 1;local gap=8;local bw=(w-gap*(cols-1))/cols
         local future=host() and state() and state().collectiveFuture==true and (scope=="all" or scope=="role")
-        local rowY=y
+        label(0,y,T("player_actions"),17,C.text,w,true)
+        local rowY=y+25
+        local totalEligible=0
         for i,action in ipairs(actions) do
+            if i==3 then
+                label(0,rowY+(2/cols)*44+6,T("player_effects"),17,C.text,w,true)
+                rowY=rowY+31
+            end
             local x=((i-1)%cols)*(bw+gap);local py=rowY+math.floor((i-1)/cols)*44
             local candidates=groupTargets(action,scope,scope=="role" and collectiveRole or nil,excludeSelf,nil)
-            local stateKey=(action=="heal" or action=="bring") and nil or groupActionState(action,candidates)
-            local futureEmpty=future and stateKey=="none" and action~="heal" and action~="bring"
-            local caption
-            if action=="heal" then caption=T("group_heal_count",#candidates)
-            elseif action=="bring" then caption=T("group_bring_count",#candidates)
-            else caption=T(action=="god" and "god_short" or action).."  ·  "..T(stateKey=="on" and "group_state_on" or stateKey=="off" and "group_state_off" or stateKey=="mixed" and "group_state_mixed" or "group_state_none") end
+            totalEligible=math.max(totalEligible,#candidates)
             local pendingNow=pending~=nil
             if action=="heal" or action=="bring" then
+                local caption=T(action=="heal" and "group_heal_count" or "group_bring_count",#candidates)
                 local arg=collectiveRequest(action,nil,scope,collectiveRole,action=="bring" or excludeSelf,candidates)
                 local canRequest=not pendingNow and arg and allowed("players_group",0,arg)
-                if button("group_"..action,x,py,bw,38,caption,"plain",not canRequest) then command("players_group",0,arg) end
+                if button("group_"..action,x,py,bw,36,caption,"outlined",not canRequest) then command("players_group",0,arg) end
             else
+                local stateKey=groupActionState(action,candidates)
+                local futureEmpty=future and stateKey=="none"
+                local caption=T(action=="god" and "god_short" or action).."  ·  "..T("group_state_"..stateKey)
                 local desired=stateKey~="on"
                 local arg=collectiveRequest(action,desired,scope,collectiveRole,excludeSelf,candidates)
                 local canRequest=not pendingNow and arg and allowed("players_group",0,arg)
-                if button("group_"..action,x,py,bw,38,caption,stateKey=="on" and "active" or "plain",pendingNow or not canRequest and not futureEmpty) then
+                if button("group_"..action,x,py,bw,36,caption,stateKey=="on" and "active" or "outlined",pendingNow or not canRequest and not futureEmpty) then
                     if stateKey=="mixed" or futureEmpty then openCollectivePopup(action,candidates,scope,collectiveRole,excludeSelf)
                     else sendCollective(arg,desired) end
                 end
@@ -706,28 +722,25 @@ function OSP.installClient()
         end
         local groupRows=math.ceil(#actions/cols)
         local yBottom=rowY+groupRows*44
-        local totalEligible=0
-        for _,action in ipairs(actions) do totalEligible=math.max(totalEligible,#groupTargets(action,scope,scope=="role" and collectiveRole or nil,excludeSelf,nil)) end
         local emptyFuture=future and totalEligible==0
-        if emptyFuture then label(0,yBottom+5,T("group_future_empty"),14,C.accent,w)
+        if scope=="manual" and next(collectiveSelection)==nil then label(0,yBottom+5,T("group_no_selection"),14,C.muted,w)
+        elseif emptyFuture then label(0,yBottom+5,T("group_future_empty"),14,C.accent,w)
         elseif totalEligible==0 then label(0,yBottom+5,T("group_no_targets"),14,C.muted,w) end
-        if scope=="manual" and next(collectiveSelection)==nil then label(0,yBottom+5,T("group_no_selection"),14,C.muted,w) end
         return yBottom+44
     end
     local function drawPlayers()
         local w=layout.contentW;local list=roster();local p=selectedPlayer()
         local isSolo=solo()
-        local separator=isSolo and 42 or 62
+        local separator=isSolo and 40 or 62
         if isSolo then
-            label(0,0,T("player_solo_title"),25,C.text,w,true)
+            title(T("player_solo_title"))
         else
             local width=math.min(232,math.max(190,w*.42))
             local own=findPlayer(me)
             local showBack=own and own.canGoBack and allowed("go_back",me)
             local backWidth=108
             local titleWidth=w-width-8-(showBack and backWidth+8 or 0)
-            label(0,0,T("players"),25,C.text,titleWidth,true)
-            label(0,33,T("player_count",#list),15,C.muted,titleWidth)
+            title(T("players"),T("player_count",#list),titleWidth)
             if showBack and button("go_back",w-width-backWidth-8,13,backWidth,36,T("go_back"),"outlined",
                 pending~=nil or own.health<=0) then
                 command("go_back",me)
@@ -738,14 +751,13 @@ function OSP.installClient()
                 collectiveScope=id;collectivePage=1
             end,false)
         end
-        rect(0,separator,w,1,C.line)
         if not isSolo and collectiveScope~="player" then return drawCollectivePlayers(w) end
         if not p then label(0,separator+12,T("no_players"),18,C.muted,w);return separator+54 end
 
         local two=not isSolo and w>=650
         local listW=two and math.min(250,math.floor(w*.31)) or w
         local ax=two and listW+24 or 0;local aw=two and w-ax or w
-        local top=separator+10
+        local top=separator+12
         local listBottom=0
         if not isSolo then
             local perPage=two and math.max(2,math.min(5,math.floor((layout.contentH-155)/48))) or 2
@@ -776,99 +788,103 @@ function OSP.installClient()
             if two and last>1 then rosterPager(0,listBottom+6,listW);listBottom=listBottom+36 end
             if not two then top=listBottom+10 end
         end
-        label(ax,top,p.name,22,C.text,aw,true)
+        local manage=not isSolo and rolesAccess() and not p.host
+        local nameWidth=manage and aw-188 or aw
+        label(ax,top,p.name,22,C.text,nameWidth,true)
         local life=math.floor((p.health or 0)*100+0.5)
-        label(ax,top+26,T("health",life)..(isSolo and "" or "  ·  "..roleLabel(p)),15,C.muted,aw)
-        label(ax,top+45,T(host() and "player_options_saved" or p.id==me and "player_self_off_saved" or "tip_temporary"),12,C.muted,aw)
-        local blocked=p.host and not host();local waiting=(host() or p.id==me) and p.profileReady==false;local gap=8
-        local cols=aw>=400 and 2 or 1;local bw=(aw-gap*(cols-1))/cols
-        local buttons={
-            {"heal","heal"},{"go_to","goto"},{"respawn","respawn"},{"bring","bring"},
-            {"kill","kill",nil,"danger"},{"eject","eject"},
-            {"god_mode","god",not p.god},{"freeze","freeze",not p.freeze},
-            {"fly","fly",not p.fly},{"noclip","noclip",not p.noclip},
-        }
-        if solo() then
-            for i=#buttons,1,-1 do if buttons[i][2]=="goto" or buttons[i][2]=="bring" then table.remove(buttons,i) end end
+        label(ax,top+26,T("health",life)..(isSolo and "" or "  ·  "..roleLabel(p)),15,C.muted,nameWidth)
+        if manage and button("player_role_manage",ax+aw-180,top+3,180,36,T("manage_player_role"),"outlined",p.profileReady==false) then
+            setTab("permissions",true)
+            OSP.PermissionUI.focusPlayerRole(p.role or (p.admin and "admin" or "guest"),p,state() and state().profileHost)
         end
-        local by=top+65
+        local blocked=p.host and not host()
+        local waiting=(host() or p.id==me) and p.profileReady==false
+        local gap=8
+        local bw=(aw-gap)/2
+        local y=top+50
+        local function heading(key)
+            label(ax,y,T(key),17,C.text,aw,true)
+            y=y+25
+        end
+        heading("player_actions")
+        local ejectW=math.max(192,math.floor((aw-2*gap)/3))
+        local quickW=(aw-ejectW-2*gap)/2
+        local healW=math.min(quickW,2*quickW-126)
+        if button("player_action_heal",ax,y,healW,36,T("heal"),"outlined",blocked) then command("heal",p.id) end
+        if button("player_action_respawn",ax+healW+gap,y,2*quickW-healW,36,T("respawn"),"outlined",blocked) then command("respawn",p.id) end
+        if button("player_action_eject",ax+aw-ejectW,y,ejectW,36,T("eject"),"outlined",blocked or not p.vehicle) then command("eject",p.id) end
+        y=y+44
+        if not isSolo then
+            if button("player_action_goto",ax,y,bw,36,T("go_to"),"outlined",p.id==me) then command("goto",p.id) end
+            if button("player_action_bring",ax+bw+gap,y,bw,36,T("bring"),"outlined",blocked or p.id==me) then command("bring",p.id) end
+            y=y+44
+        end
+        y=y+6
+        heading("player_effects")
+        label(ax,y,T(waiting and "profile_waiting" or host() and "player_options_saved" or p.id==me and "player_self_off_saved" or "tip_temporary"),13,C.muted,aw)
+        y=y+22
         local automatic=OSP.PermissionUI.effectSummary(T,p.automatic)
         if automatic then
-            UiPush();UiTranslate(ax,by);UiAlign("left top");UiFont("regular.ttf",14)
+            UiPush();UiTranslate(ax,y);UiAlign("left top");UiFont("regular.ttf",14)
             UiTextDisableWildcards(true);UiWordWrap(aw);rgb(C.accent)
             local _,height=UiText(T("role_effect_list",automatic));UiPop()
-            by=by+height+8
+            y=y+height+8
         end
-        for i,item in ipairs(buttons) do
-            local x=ax+((i-1)%cols)*(bw+gap);local y=by+math.floor((i-1)/cols)*43
-            local verb=item[2];local cap=T(verb=="god" and "god_short" or item[1])
-            if verb=="god" or verb=="fly" or verb=="noclip" or verb=="freeze" then cap=cap.."  ·  "..T(p[verb] and "on_short" or "off_short") end
-            local persistent=verb=="god" or verb=="fly" or verb=="noclip" or verb=="freeze"
-            local sameTarget=(verb=="goto" or verb=="bring") and p.id==me
-            local dis=(blocked and verb~="goto") or (waiting and persistent) or (verb=="eject" and not p.vehicle) or sameTarget
-            local movement=verb=="fly" or verb=="noclip"
-            local configurable=movement or (verb=="god" and p.id==me)
+        local function effect(verb,x,width)
+            local configurable=verb~="freeze" and (verb~="god" or p.id==me)
+            local active=p[verb]==true
+            local cap=T(verb=="god" and "god_short" or verb).."  ·  "..T(active and "on_short" or "off_short")
+            if button("player_action_"..verb,x,y,configurable and width-48 or width,36,cap,active and "active" or "outlined",blocked or waiting) then
+                local value=not active
+                if p.id==me and (verb=="ammo" or verb=="strength") then value={expected=active,value=value} end
+                command(verb,p.id,value)
+            end
             local configuring=movementSettings and movementSettings.player==p.id and movementSettings.mode==verb
-            local actionWidth=configurable and bw-46 or bw
-            if button("player_action_"..verb,x,y,actionWidth,37,cap,item[4],dis) then actionForPlayer(p,verb,cap,item[3],item[4]) end
-            if configurable and button(verb.."_settings",x+bw-40,y,40,37,"...",configuring and "active" or "plain",blocked or waiting) then
+            if configurable and button(verb.."_settings",x+width-40,y,40,36,"",configuring and "active" or "outlined",blocked or waiting,false,"sliders") then
                 movementSettings={player=p.id,mode=verb,challenge=p.profileChallenge};shortcuts.message=nil
                 typing=false;capturing=false;OSP.PermissionUI.cancelInput()
             end
         end
-        local y=by+math.ceil(#buttons/cols)*43+7
-        local abilityMinWidth=0
         UiPush();UiFont("regular.ttf",17)
-        for _,ability in ipairs({"strength","ammo"}) do
-            for _,stateKey in ipairs({"on_short","off_short"}) do
-                abilityMinWidth=math.max(abilityMinWidth,UiGetTextSize(T(ability).."  ·  "..T(stateKey))+68)
-            end
-        end
+        local onW=UiGetTextSize(T("on_short"))
+        local offW=UiGetTextSize(T("off_short"))
+        local stateW=math.max(onW,offW)
         UiPop()
-        local abilityCols=cols==2 and aw>=abilityMinWidth*2+gap and 2 or 1
-        local abilityWidth=(aw-gap*(abilityCols-1))/abilityCols
-        for i,ability in ipairs({"strength","ammo"}) do
-            local x=ax+((i-1)%abilityCols)*(abilityWidth+gap)
-            local row=y+math.floor((i-1)/abilityCols)*43
-            local configuring=movementSettings and movementSettings.player==p.id and movementSettings.mode==ability
-            local caption=T(ability).."  ·  "..T(p[ability] and "on_short" or "off_short")
-            if button("player_action_"..ability,x,row,abilityWidth-48,37,caption,p[ability] and "active" or "plain",blocked or waiting) then
-                local value=p.id==me and {expected=p[ability]==true,value=not p[ability]} or not p[ability]
-                command(ability,p.id,value)
+        for _,pair in ipairs({{"god","freeze"},{"fly","noclip"},{"strength","ammo"}}) do
+            local paired=true
+            UiPush();UiFont("regular.ttf",17)
+            for _,verb in ipairs(pair) do
+                local name=T(verb=="god" and "god_short" or verb)
+                if UiGetTextSize(name.."  ·  ")+stateW+68>bw then paired=false end
             end
-            if button(ability.."_settings",x+abilityWidth-40,row,40,37,"...",configuring and "active" or "plain",blocked or waiting) then
-                movementSettings={player=p.id,mode=ability,challenge=p.profileChallenge};shortcuts.message=nil
-                typing=false;capturing=false;OSP.PermissionUI.cancelInput()
-            end
+            UiPop()
+            effect(pair[1],ax,paired and bw or aw)
+            if not paired then y=y+44 end
+            effect(pair[2],paired and ax+bw+gap or ax,paired and bw or aw)
+            y=y+44
         end
-        y=y+math.ceil(2/abilityCols)*43
-        label(ax,y+8,T("speed_short"),16,C.muted,88)
+        label(ax,y+9,T("speed_short"),16,C.muted,104)
         local challenge=p.profileChallenge
-        numberField("player_speed_value",ax+96,y,aw-208,34,p.speed or 1,.5,3,2,
+        local speed=p.speed or 1
+        if button("speed_down",ax+112,y,40,36,"−","outlined",blocked or waiting) then command("speed",p.id,math.max(.5,speed-.25)) end
+        numberField("player_speed_value",ax+160,y,aw-208,36,speed,.5,3,2,
             function(value)
                 local current=findPlayer(p.id)
                 if current and current.profileChallenge==challenge then command("speed",p.id,value)
                 else setStatus(T("result_unavailable")) end
-            end,blocked or waiting,"×"..tostring(p.speed or 1))
-        if button("speed_down",ax+aw-104,y,48,34,"-","plain",blocked or waiting) then command("speed",p.id,math.max(.5,(p.speed or 1)-.25)) end
-        if button("speed_up",ax+aw-50,y,48,34,"+","plain",blocked or waiting) then command("speed",p.id,math.min(3,(p.speed or 1)+.25)) end
-        y=y+43
-        if not solo() and rolesAccess() and not p.host then
-            if button("player_role_manage",ax,y,aw,37,T("manage_player_role"),"plain",p.profileReady==false) then
-                setTab("permissions",true)
-                OSP.PermissionUI.focusPlayerRole(p.role or (p.admin and "admin" or "guest"),p,state() and state().profileHost)
-            end
-            y=y+49
+            end,blocked or waiting,"×"..tostring(speed))
+        if button("speed_up",ax+aw-40,y,40,36,"+","outlined",blocked or waiting) then command("speed",p.id,math.min(3,speed+.25)) end
+        y=y+52
+        rect(ax,y,aw,1,C.line)
+        y=y+14
+        local killW=math.min(180,aw*.32)
+        if button("player_action_kill",ax,y,killW,36,T("kill"),"danger",blocked) then
+            ask("kill",p.id,nil,T("confirm_kill",utf8clip(p.name,24)))
         end
-        if allowed("reset_player",p.id) then
-            if p.profileReady==false then label(ax,y,T("profile_waiting"),14,C.muted,aw);y=y+29 end
-            if button("reset_player",ax,y,aw,37,T("reset_player"),"plain",waiting) then
-                ask("reset_player",p.id,nil,T("confirm_reset_player",utf8clip(p.name,24)))
-            end
-            y=y+49
+        if allowed("reset_player",p.id) and button("reset_player",ax+killW+gap,y,aw-killW-gap,36,T("reset_player"),"danger",waiting) then
+            ask("reset_player",p.id,nil,T("confirm_reset_player",utf8clip(p.name,24)))
         end
-        if solo() then return y+10 end
-        return math.max(listBottom,y+10)
+        return math.max(listBottom,y+36)+10
     end
     local function drawPlayerTooltip()
         tooltip=nil
@@ -1004,91 +1020,61 @@ function OSP.installClient()
         return OSP.PermissionUI.draw(permissionAPI(roster(),false),state() and state().templates,nil,layout.contentW)
     end
     local function drawSession()
-        local w=math.min(layout.contentW,880)
+        local w=layout.contentW
         local s=state();local rules=s and s.rules or {}
-        label(0,0,T("session_rules"),25,C.text,w,true)
-        label(0,30,T("session_subtitle"),15,C.muted,w)
-
+        title(T("session_rules"),T("session_subtitle"))
         local rows={{"time","time_scale",1,.1,.1,2},{"rain","rain",0,.1,0,1},{"fog","fog",100,50,10,1000}}
-        local cardY,pad,rowHeight=55,12,42
-        local captionHeight=24
-        local gap,stepW,columnGap=4,34,16
-        local right=w-pad
-        local columnW=(right-pad-(#rows-1)*columnGap)/#rows
-        local inline=columnW>=252
-        local groupW=inline and columnW or 266
-        local fieldW=groupW-2*(gap+stepW)
-        local firstY=cardY+pad
-        local regenY=firstY+(inline and captionHeight+46 or #rows*rowHeight)
-        local fireY=inline and regenY or regenY+rowHeight
-        local cardHeight=fireY+34+pad-cardY
-        rect(0,cardY,w,cardHeight,C.side)
+        local y,pad,gap,step=76,12,8,36
+        local inner=w-2*pad
+        local compact=inner<788
+        local colW=compact and 252 or (inner-32)/3
+        local regenY=y+pad+(compact and 132 or 76)
+        local resetY=compact and regenY+48 or regenY
+        local function card(top,height)
+            rect(0,top,w,height,C.side)
+            rect(0,top,w,1,C.line)
+        end
+        card(y,resetY+36+pad-y)
         for i,r in ipairs(rows) do
-            local stepperX=inline and pad+(i-1)*(groupW+columnGap) or right-groupW
-            local y=firstY+(inline and captionHeight or (i-1)*rowHeight)
-            local v=rules[r[1]];local shown=v==nil and T("map_default") or tostring(v)..(r[1]=="time" and "×" or r[1]=="fog" and " m" or "")
-            if inline then
-                label(stepperX,y-captionHeight,T(r[2]),17,C.text,groupW)
-            else
-                label(pad,y+9,T(r[2]),17,C.text,stepperX-pad-12)
-            end
-            numberField("rule_"..r[1].."_value",stepperX+stepW+gap,y,fieldW,34,v==nil and r[3] or v,r[5],r[6],r[1]=="fog" and 0 or 2,
+            local x=compact and w-pad-colW or pad+(i-1)*(colW+16)
+            local rowY=y+pad+(compact and (i-1)*44 or 24)
+            label(compact and pad or x,compact and rowY+9 or rowY-24,T(r[2]),17,C.text,compact and x-pad-gap or colW,true)
+            local v=rules[r[1]]
+            local shown=v==nil and T("map_default") or tostring(v)..(r[1]=="time" and "×" or r[1]=="fog" and " m" or "")
+            numberField("rule_"..r[1].."_value",x+step+gap,rowY,colW-2*(step+gap),36,v==nil and r[3] or v,r[5],r[6],r[1]=="fog" and 0 or 2,
                 function(value) command("rule",0,{key=r[1],value=value}) end,false,shown,false,{unset=v==nil})
             for _,d in ipairs({-1,1}) do
                 local id="rule_"..r[1]..(d<0 and "_down" or "_up")
-                if button(id,d<0 and stepperX or stepperX+groupW-stepW,y,stepW,34,d<0 and "−" or "+","outlined",false) then
+                if button(id,d<0 and x or x+colW-step,rowY,step,36,d<0 and "−" or "+","outlined",false) then
                     local nextValue=math.max(r[5],math.min(r[6],(v==nil and r[3] or v)+d*r[4]))
                     command("rule",0,{key=r[1],value=math.floor(nextValue*100+.5)/100})
                 end
             end
         end
-        local y=regenY
-        local actionW=inline and (right-pad-columnGap)/2 or right-pad
-        local controlW=inline and math.min(208,actionW-210) or 208
-        local labelW=actionW-controlW-12
-        local regenX=pad+actionW-controlW
-        local fireX=right-controlW
-        rect(pad,y-(inline and 6 or 4),right-pad,1,C.line)
-        if inline then
-            rect(pad+actionW+columnGap/2,y,1,34,C.line)
-        end
-        if rules.regen==nil then
-            label(pad,y,T("regeneration"),17,C.text,labelW)
-            label(pad,y+18,T("map_default"),14,C.muted,labelW)
-        else
-            label(pad,y+9,T("regeneration"),17,C.text,labelW)
-        end
-        local toggleW=(controlW-gap)/2
-        if button("regen_on",regenX,y,toggleW,34,T("on_short"),rules.regen==true and "active" or "outlined",false) then command("rule",0,{key="regen",value=true}) end
-        if button("regen_off",regenX+toggleW+gap,y,toggleW,34,T("off_short"),rules.regen==false and "active" or "outlined",false) then command("rule",0,{key="regen",value=false}) end
-
-        label(right-actionW,fireY+9,T("fire_heading"),17,C.text,labelW)
-        if button("clear_fire",fireX,fireY,controlW,34,T("clear_fire"),"outlined",false) then
-            command("clear_fire",0)
-        end
-
-        y=cardY+cardHeight+10
-        local canRestart=allowed("restart",0)
-        local restartW=160
-        local resetRight=canRestart and w-restartW-8 or w
-        local resetW=math.min(270,resetRight-78)
-        label(0,y+9,T("session_map"),17,C.text,resetRight-resetW-8,true)
-        if button("reset_rules",resetRight-resetW,y,resetW,34,T("reset_rules"),"outlined",false) then
+        local toggleX=compact and w-pad-colW or pad+colW+16
+        local toggleW=(colW-gap)/2
+        if not compact then rect(pad,regenY-8,inner,1,C.line) end
+        label(pad,regenY+(rules.regen==nil and 0 or 9),T("regeneration"),17,C.text,toggleX-pad-gap,true)
+        if rules.regen==nil then label(pad,regenY+19,T("map_default"),14,C.muted,toggleX-pad-gap) end
+        if button("regen_on",toggleX,regenY,toggleW,36,T("on_short"),rules.regen==true and "active" or "outlined",false) then command("rule",0,{key="regen",value=true}) end
+        if button("regen_off",toggleX+toggleW+gap,regenY,toggleW,36,T("off_short"),rules.regen==false and "active" or "outlined",false) then command("rule",0,{key="regen",value=false}) end
+        local resetW=compact and inner or colW
+        if button("reset_rules",w-pad-resetW,resetY,resetW,36,T("reset_rules"),"danger",false) then
             ask("reset_rules",0,nil,T("confirm_reset_rules"))
         end
-        if canRestart and button("restart",w-restartW,y,restartW,34,T("restart"),"danger",false) then ask("restart",0,nil,T("confirm_restart")) end
-        y=y+46
+        y=resetY+60
+        card(y,88)
+        label(pad,y+12,T("session_map"),17,C.text,inner,true)
+        local half=(inner-gap)/2
+        if button("clear_fire",pad,y+40,half,36,T("clear_fire"),"outlined",false) then command("clear_fire",0) end
+        if allowed("restart",0) and button("restart",pad+half+gap,y+40,half,36,T("restart"),"danger",false) then ask("restart",0,nil,T("confirm_restart")) end
+        y=y+100
         if solo() then return y end
-
-        rect(0,y,w,1,C.line);y=y+12
-        label(0,y,T("announcement"),20,C.text,w,true)
-        local helpBeside=w>=480
-        if helpBeside then
-            UiPush();UiTranslate(w,y+5);UiAlign("right top");UiFont("regular.ttf",14)
-            UiTextDisableWildcards(true);rgb(C.muted);UiText(T("announcement_help"));UiPop()
-        end
-        y=y+28
-        local sendW=116;local messageW=w-sendW-8
+        card(y,88)
+        label(pad,y+12,T("announcement"),17,C.text,156,true)
+        UiPush();UiTranslate(w-pad,y+14);UiAlign("right top");UiFont("regular.ttf",14)
+        UiTextDisableWildcards(true);rgb(C.muted);UiText(T("announcement_help"));UiPop()
+        local sendW=116;local messageW=inner-sendW-gap;local inputY=y+40
         local preview=draft
         if typing then
             preview=draft.."_"
@@ -1106,12 +1092,11 @@ function OSP.installClient()
             end
             UiPop()
         end
-        if button("announcement_field",0,y,messageW,34,preview~="" and preview or T("type_announcement"),typing and "active" or "outlined",false) then typing=true;capturing=false;InputClear() end
-        if button("announcement_send",messageW+8,y,sendW,34,T("send_short"),draft~="" and "active" or "outlined",false) then
+        if button("announcement_field",pad,inputY,messageW,36,preview~="" and preview or T("type_announcement"),typing and "active" or "outlined",false) then typing=true;capturing=false;InputClear() end
+        if button("announcement_send",pad+messageW+gap,inputY,sendW,36,T("send_short"),draft~="" and "active" or "outlined",false) then
             if #draft==0 then setStatus(T("announcement_empty")) elseif command("announce",0,draft) then draft="";typing=false end
         end
-        if not helpBeside then label(0,y+40,T("announcement_help"),14,C.muted,w) end
-        return y+(helpBeside and 42 or 63)
+        return y+100
     end
     local function toolName(tool)
         if tool.nameKey and GetTranslatedStringByKey then
@@ -1231,10 +1216,8 @@ function OSP.installClient()
         if solo() then toolMode="global" elseif not allowed("tool_policy",0) then toolMode="player" end
         local description=solo() and "tools_solo_description" or toolMode=="global" and "global_description"
             or toolMode=="role" and "tool_role_description" or host() and "player_tools_saved" or "selected_only"
-        label(0,0,T("tools_title_short"),25,C.text,w-300,true)
-        label(0,33,T(description),15,C.muted,w)
-        rect(0,62,w,1,C.line)
-        local y=77
+        title(T("tools_title_short"),T(description))
+        local y=76
         local canRole=not solo() and allowed("tool_policy",0)
         local bw=math.min(230,(w-(canRole and 16 or 8))/(canRole and 3 or 2))
         if not solo() then
@@ -1384,9 +1367,9 @@ function OSP.installClient()
                             ask("tool_policy",0,{id=tool.id,mode=mode},T(active and "confirm_tool_global" or "confirm_tool_enable",utf8clip(toolName(tool),40)).." "..T("global_policy_clears_choices"))
                         else command("tool",p.id,{id=tool.id,enabled=not enabled}) end
                     end
-                    if button("tool_more_"..tool.id,w-40,ry+3,40,34,"...","plain",
+                    if button("tool_more_"..tool.id,w-40,ry+3,40,34,"","outlined",
                         conflicts==0 and (toolMode=="global" and (not allowed("tool_policy",0) or not solo() and policy=="default")
-                            or toolMode~="global" and not allowed("tools_all",0))) then openActions(tool) end
+                            or toolMode~="global" and not allowed("tools_all",0)),false,"list") then openActions(tool) end
                 end
                 rect(0,ry+44,w,1,C.line)
             end
@@ -1395,8 +1378,7 @@ function OSP.installClient()
     end
     local function drawActivity()
         local w=layout.contentW;local s=state();local log=s and s.log or {}
-        label(0,0,T("activity_title"),25,C.text,w,true)
-        rect(0,40,w,1,C.line)
+        title(T("activity_title"))
         local gap=8;local orderW,clearW=154,156
         local searchW=w-orderW-clearW-2*gap
         local y=50
@@ -1455,7 +1437,7 @@ function OSP.installClient()
     end
     local function drawSettings()
         local w=layout.contentW;title(T("settings"),T("settings_subtitle"))
-        local y=85
+        local y=76
         local sections=OSP.SettingsSections
         local function section(id,key)
             local expanded=search.actions.section==id or sections.expanded(id)
@@ -1549,7 +1531,7 @@ function OSP.installClient()
     end
     local function drawAppearance()
         local w=layout.contentW;title(T("appearance"),T("appearance_subtitle"))
-        return 85+OSP.Theme.drawAppearance({
+        return 76+OSP.Theme.drawAppearance({
                 label=function(x,py,value,size,width,color) label(x,py,value,size,color or C.text,width) end,
                 button=function(id,x,y,width,height,value,kind) return button(id,x,y,width,height,value,kind,false) end,
                 image=function(x,y,path) UiPush();UiTranslate(x,y);rgb(C.muted);UiImage(path);UiPop() end,
@@ -1560,11 +1542,11 @@ function OSP.installClient()
                 pressed=function() return not clickConsumed and (lmbPressed or InputPressed("lmb")) end,
                 down=function() return InputDown("lmb") end,
                 consume=function() clickConsumed=true;OSP.NumberInput.cancel() end,
-            },0,85,w)
+            },0,76,w)
     end
     local function drawDebug()
         local w=layout.contentW;title(T("debug"),T("debug_subtitle"))
-        local y=85
+        local y=76
         local function paragraph(text,color)
             UiPush();UiTranslate(0,y);UiAlign("left top");UiFont("regular.ttf",15)
             UiTextDisableWildcards(true);UiWordWrap(w);rgb(color or C.muted)
@@ -1899,8 +1881,9 @@ function OSP.installClient()
             end
         end
         local awaitingFrame=not confirm.ready
-        if button("confirm_cancel",x+w-246,y+h-53,102,38,T("cancel"),"plain",awaitingFrame,true) then confirm=nil;return end
-        if button("confirm_accept",x+w-136,y+h-53,116,38,T("confirm"),"danger",awaitingFrame,true) then
+        local neutral=confirm.action=="roles_assign_many"
+        if button("confirm_cancel",x+w-268,y+h-53,120,36,T("cancel"),"outlined",awaitingFrame,true) then confirm=nil;return end
+        if button("confirm_accept",x+w-140,y+h-53,120,36,T("confirm"),neutral and "active" or "danger",awaitingFrame,true) then
             local current=confirm;confirm=nil;command(current.action,current.target,current.arg,current.targetContext,true)
         end
         if confirm then confirm.ready=true end
@@ -2026,19 +2009,19 @@ function OSP.installClient()
             local x=math.max(260,W-490)
             if target and searchX-8-x>=90 then label(x,headerCenter-14/2,T("selected_short")..": "..target.name,14,C.muted,searchX-8-x) end
         end
-        if button("action_search_open",searchX,headerCenter-17,searchWidth,34,searchCaption,"outlined",false) then
+        if button("action_search_open",searchX,headerCenter-18,searchWidth,36,searchCaption,"outlined",false) then
             if search.actions.open then search.actions.open=nil;search.actions.input.blur()
             else
                 search.actions.open=true;search.actions.index=1;search.actions.input.clear();search.actions.input.focused=true
                 search.actions.jump=nil;typing=false;shortcuts.cancel();capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
             end
         end
-        if button("close",W-122,headerCenter-34/2,104,34,T("close"),"outlined",false) then setMenu(false) end
+        if button("close",W-122,headerCenter-18,104,36,T("close"),"outlined",false) then setMenu(false) end
         if not narrow then rect(0,header,side,H-header,C.side);rect(side,header,1,H-header,C.line) end
         for i,t in ipairs(tabs) do
             local x,y,w,h
             if narrow then w=(W-36-(navCols-1)*4)/navCols;h=32;x=18+((i-1)%navCols)*(w+4);y=header+7+math.floor((i-1)/navCols)*36
-            else x=12;y=header+19+(i-1)*43;w=side-24;h=37 end
+            else x=12;y=header+18+(i-1)*44;w=side-24;h=36 end
             if button("tab_"..t,x,y,w,h,T(solo() and t=="players" and "player_solo" or t),tab==t and "active" or "outlined",not admin() and not personalTab(t)) then setTab(t) end
         end
         if not narrow then label(22,H-32,T("version",OSP.version),13,C.muted,side-44) end
@@ -2079,7 +2062,7 @@ function OSP.installClient()
             rect(W-7,cy,2,trackH,C.line);rect(W-8,cy+(trackH-thumb)*(scroll/maxScroll),4,thumb,C.muted)
         end
         if OSP.NumberInput.active() and not movementSettings then label(cx,H-17,T("number_help"),13,C.accent,cw)
-        elseif status and GetTime()<statusUntil then label(cx,H-17,status,13,C.accent,cw) end
+        elseif status and GetTime()<statusUntil then label(cx,H-17,status,13,C[statusTone or "accent"],cw) end
         drawPlayerTooltip();drawMovementPopup();drawToolsPopup();drawCollectivePopup();if not permissionExpanded() then drawModal() end
         OSP.NumberControl.endFrame(clickConsumed);UiPop()
     end
@@ -2105,7 +2088,7 @@ function OSP.installClient()
         OSP.PermissionUI.drawExpanded(permissionAPI(roster(),true),state() and state().templates,nil,w-40,h-52)
         UiPop();mouseX,mouseY=mx-x,my-y;drawOx,drawOy=x,y;clip={x=0,y=0,w=w,h=h}
         if button("permission_view_close",w-54,12,36,34,"X","outlined",confirm~=nil,true) then OSP.PermissionUI.closeExpanded() end
-        if status and GetTime()<statusUntil then label(20,h-20,status,13,C.accent,w-40) end
+        if status and GetTime()<statusUntil then label(20,h-20,status,13,C[statusTone or "accent"],w-40) end
         drawModal()
         UiPop()
         layout.permissionModalBounds={x=x,y=y,w=w,h=h}
@@ -2209,7 +2192,7 @@ function OSP.installClient()
         if confirm and confirm.compatibility and confirm.requestId==id then
             confirm.requestId=nil;confirm.result=msg
         end
-        pending=nil;lastAction=nil;setStatus(msg)
+        pending=nil;lastAction=nil;setStatus(msg,nil,not ok and "danger" or code=="partial" and "accent" or "success")
     end
     function client.ospAnnouncement(actor,message)
         notice=T("announcement_by",utf8clip(actor or "?",40),message or "")

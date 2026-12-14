@@ -59,11 +59,17 @@ function Theme.setBackgroundOpacity(value)
     SetString(root.."background_opacity",tostring(value));return true
 end
 -- Shared paint policy; each entry point still owns geometry and input.
-function Theme.buttonPaint(colors,kind,hover,clicked)
+function Theme.buttonPaint(colors,kind,hover,clicked,disabled)
     if kind=="recovery" then return {.08,.08,.08,1},nil end
+    if disabled then
+        if kind=="active" then return colors.selected,colors.line end
+        if kind=="outlined" then return colors.surface,colors.line end
+        return colors.side,colors.line
+    end
     local active=kind=="active" or clicked
     local fill=active and colors.selected or hover and colors.hover or kind=="plain" and colors.side or colors.surface
     local edge=kind=="outlined" and ((hover or active) and colors.accent or colors.line) or nil
+    if kind=="danger" then edge=colors.danger end
     return fill,edge
 end
 function Theme.resetAppearance()

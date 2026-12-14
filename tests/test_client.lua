@@ -853,6 +853,41 @@ for _,size in ipairs({{640,480},{1920,1080}}) do
     end
 end
 
+-- Action groups stay stable when an effect changes and icons keep their own hit areas.
+for _,width in ipairs({808,1280,1920}) do
+    for _,language in ipairs({'pt','es','en'}) do
+        local w=world(width,1080,{['savegame.mod.osp.language']=language})
+        local e=w.api
+        w:tick('p')
+        local c=w:draw().controls
+        eq(c.player_action_heal.y,c.player_action_respawn.y)
+        eq(c.player_action_respawn.y,c.player_action_eject.y)
+        check(c.player_action_bring.y<c.player_action_god.y,'instant actions precede effects')
+        for _,verb in ipairs({'god','fly','noclip','strength','ammo'}) do
+            local action,settings=c['player_action_'..verb],c[verb..'_settings']
+            eq(action.h,36);eq(settings.h,36);eq(settings.y,action.y)
+            check(math.abs(settings.x-action.x-action.w-8)<.01,'settings have a separate hit area')
+            e.shared.osp.players[1][verb]=true
+        end
+        local after=w:draw().controls
+        for id,r in pairs(c) do
+            if id:match('^player_action_') then eq(after[id].y,r.y,'toggling effects keeps rows stable') end
+        end
+        for _,text in ipairs(w.texts) do
+            check(not text:match('%.%.%.$') or text:match('^Long name'),'complete player captions in '..language..': '..text)
+        end
+        w:scrollTo('reset_player')
+        c=w:draw().controls
+        check(c.player_action_kill.y>c.speed_up.y+c.speed_up.h,'dangerous actions separated from speed')
+        eq(c.reset_player.y,c.player_action_kill.y)
+        w:tick(nil,100)
+        w:clickControl('player_23')
+        c=w:draw().controls
+        check(c.player_role_manage.y<c.player_action_heal.y,'role management stays with the player name')
+        eq(#w.sent,0,'switching targets does not change gameplay')
+    end
+end
+
 -- Session keeps rule controls aligned and map/announcement actions reachable.
 for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     for _,language in ipairs({'en','pt','es'}) do
@@ -866,7 +901,7 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
         end
         local function active(control)
             for _,paint in ipairs(w.paints) do
-                if paint.kind=='rect' and paint.w==3 and paint.h==34 and paint.x==control.x and paint.y==control.y then return true end
+                if paint.kind=='rect' and paint.w==3 and paint.h==36 and paint.x==control.x and paint.y==control.y then return true end
             end
             return false
         end
@@ -889,6 +924,7 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
             end
             previousPlus=plus
         end
+        w:scrollTo("regen_on");st=w:draw();c=st.controls
         local regenLabel,regenDefault
         for _,paint in ipairs(w.paints) do
             if paint.kind=='text' then
@@ -898,15 +934,13 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
             end
         end
         eq(c.regen_on.y,c.regen_off.y,'regeneration choices share a row')
+        check(c.regen_on.y>previousPlus.y-st.scroll,'regeneration follows numeric rules')
+        check(c.regen_on.x+c.regen_on.w<c.regen_off.x,'regeneration choices are separated')
         if inline then
-            check(c.regen_on.y>c.rule_fog_up.y,'regeneration is below the numeric rules')
-            eq(c.regen_on.y,c.clear_fire.y,'the fire action is alongside regeneration')
-            check(c.clear_fire.x>c.regen_off.x+c.regen_off.w,'fire and regeneration controls do not overlap')
-            check(math.abs(c.clear_fire.w-(c.regen_off.x+c.regen_off.w-c.regen_on.x))<.01,
-                'regeneration and clear fire controls have matching widths')
+            eq(c.regen_on.y,c.reset_rules.y,'restore is alongside regeneration')
+            check(c.reset_rules.x>c.regen_off.x+c.regen_off.w,'restore does not overlap toggles')
         else
-            check(c.regen_on.y>c.rule_fog_up.y and c.regen_off.x+c.regen_off.w==right,
-                'regeneration follows fog in the stacked layout')
+            eq(c.regen_off.x+c.regen_off.w,right,'stacked regeneration shares right edge')
         end
         check(regenLabel and regenLabel.y==c.regen_on.y and regenLabel.x<c.regen_on.x,
             'regeneration caption is alongside its controls')
@@ -921,13 +955,17 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
             e.shared.osp.rules.regen=setting.value;w:ack();st=w:draw()
             check(active(st.controls[setting.id]) and not shows('map_default'),'explicit regeneration highlights its value without a default caption')
         end
+        local reset=w:scrollTo('reset_rules');st=w:draw()
+        local resetY=reset.y+st.scroll
+        check(shows('reset_rules'),'restore caption fits in '..language)
         local fire=w:scrollTo('clear_fire')
         st=w:draw()
         local fireY=fire.y+st.scroll
-        if not inline then
-            check(fire.y>st.controls.regen_on.y and fire.x==st.controls.regen_on.x,'fire is stacked after regeneration')
-        end
-        check(shows('fire_heading') and shows('clear_fire'),'fire labels fit in '..language)
+        check(fireY>resetY,'map actions follow persistent settings')
+        local restart=st.controls.restart
+        check(restart and restart.y==fire.y and math.abs(restart.x-(fire.x+fire.w)-8)<.01,
+            'map actions share a row with an eight-unit gap')
+        check(shows('session_map') and shows('clear_fire') and shows('restart'),'map action labels fit in '..language)
         for _,affected in ipairs({2,0}) do
             w:clickControl('clear_fire')
             local args=w.sent[#w.sent].args
@@ -935,18 +973,11 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
             e.client.ospResult(true,'ok',{affected=affected},args[5]);st=w:draw()
             eq(st.status,e.OSP.L(affected>0 and 'fire_cleared' or 'fire_none'))
         end
-        local reset=w:scrollTo('reset_rules');st=w:draw()
-        local resetY=reset.y+st.scroll
-        check(resetY>fireY,'map actions follow the fire action')
-        local restart=st.controls.restart
-        check(restart and restart.y==reset.y and math.abs(restart.x-(reset.x+reset.w)-8)<.01,
-            'map actions sit together on a separate row')
-        check(shows('session_map') and shows('reset_rules') and shows('restart'),'map action labels fit in '..language)
         local field=w:scrollTo('announcement_field');st=w:draw()
         local send=st.controls.announcement_send
         check(send and send.y==field.y and field.x+field.w<send.x,'announcement composer stays on one line')
-        check(field.y+st.scroll>resetY and shows('announcement_help'),'announcement and help follow the map group')
-        e.OSP.ViewMode.set('single');w:tick();w:scrollTo('reset_rules');st=w:draw()
+        check(field.y+st.scroll>fireY and shows('announcement_help'),'announcement and help follow the map group')
+        e.OSP.ViewMode.set('single');w:tick();w:scrollTo('restart');st=w:draw()
         check(st.viewMode=='single' and st.controls.restart and not st.controls.announcement_field and not st.controls.announcement_send,
             'solo includes map controls and omits announcement')
     end
