@@ -18,8 +18,8 @@ end
 
 local strings={
     role_guest="Guest",role_self="Self",role_helper="Helper",role_moderator="Moderator",role_admin="Admin",
-    custom_role="Custom role",role_assignment_title="Assign access",role_player_target="Selected player",
-    role_current="Current role: %s",host="Host",role_apply="Apply role",role_custom_section="Custom roles",
+    custom_role="Custom role",role_assignment_title="Assign a role",role_player_target="Selected player",
+    role_current="Current role: %s",host="Host",role_apply="Apply role",
     role_create_custom="Create",role_edit_custom="Edit",role_preview_title="Permissions: %s",
     role_create_short="Create role",role_create_help="Creates a custom role based on %s.",role_edit_short="Edit",role_reset_short="Reset",role_delete_short="Delete",
     role_editor_create_title="Create role",role_editor_edit_title="Edit role",role_editor_based_on="Based on %s",
@@ -27,13 +27,14 @@ local strings={
     role_editor_unsaved="Unsaved changes",role_editor_scope_help="Choose the access for each permission.",
     role_editor_discard="Discard",role_editor_save="Save",role_editor_reload="Reload",role_editor_delete="Delete",
     confirm_role_assign="Assign %s to %s?",confirm_role_delete="Delete %s?",confirm_role_reset="Reset %s?",permission_host_reserved="Host access is reserved.",
-    permission_view_expand="Manage roles",permission_search="Search permissions by name, ID or category",role_select_label="Role",
+    permission_view_expand="Manage roles",permission_search="Search by name, ID or category",role_select_label="Role",
     permission_search_empty="No matching permissions.",permission_builtin_readonly="Built-in role is read-only.",
     role_batch_selected="Selected: %d",role_batch_apply_count="Assign role (%d)",role_batch_empty="Select at least one eligible player.",
     confirm_role_one="Assign %s to 1 player?",confirm_role_batch="Assign %s to %d eligible players?",
     role_targets_title="Players",role_targets_none="There are no other players in this session.",
     role_targets_mark_all="Select all",role_targets_clear="Clear",role_targets_hint="Select players from the list.",
     role_targets_eligible="%d players will receive this role.",role_targets_unchanged="No changes for this selection.",
+    role_custom_section="Manage role",role_effects_title="Automatic effects",
     permission_scope_off="Off",permission_scope_self="Self",permission_scope_any="Any",permission_scope_on="On",
     permission_category_players="Players",permission_category_players_help="Health and player control.",
     permission_category_movement="Movement",permission_category_movement_help="Teleport, flight and speed.",
@@ -206,6 +207,7 @@ for _,width in ipairs({400,719,720,800}) do
         {id=9,name="Player",role="guest",host=false,profileReady=true,profileChallenge=2}}
     api.enableAssignment(roster);api.dropdownChoice="admin";api.beginDraw()
     w.UI.draw(api,roles,roster[2],width)
+    check(buttonLabel(api,"Assign a role")~=nil,"assignment has its own section heading at width "..width)
     local dropdown=api.dropdowns.permission_view_role_select
     local row=api.controls.permission_view_target_9
     local apply=api.controls.permission_view_batch_apply
@@ -220,6 +222,7 @@ for _,width in ipairs({400,719,720,800}) do
     eq(apply.w,180,"Apply uses the normal 180-unit button width")
     eq(manage.w,180,"Manage roles uses the normal 180-unit secondary width")
     check(apply.x>=dropdown.x and apply.x+apply.w<=dropdown.x+dropdown.w,"Apply is aligned inside the Role block")
+    check(manage.y<apply.y and manage.y+manage.h<=row.y,"Manage roles is a separate action above the assignment card")
     if width>=720 then
         eq(api.panels[2].x,api.panels[1].x+api.panels[1].w+24,"wide content separates columns by 24 units")
         eq(api.panels[2].w,320,"wide content gives the Role destination a 320-unit column")
@@ -240,6 +243,34 @@ for _,width in ipairs({400,719,720,800}) do
     w.api.click="permission_view_resume";w.UI.draw(w.api,roles,player,width)
     check(w.UI.isExpanded(),"resume opens the editor")
     eq(w.UI.getState().draft.name,before.name,"resume preserves draft")
+end
+
+-- Wide editors place automatic effects in two readable columns, with speed spanning the row.
+do
+    local w=world();local roles=builtinRoles(w)
+    advanced(w,roles,1000)
+    clickAdvanced(w,roles,"role_edit_custom",1000)
+    local api=advanced(w,roles,1000)
+    local god,fly,noclip,speed=api.controls.role_effect_god,api.controls.role_effect_fly,api.controls.role_effect_noclip,api.controls.role_effect_speed
+    check(god and fly and noclip and speed,"editor exposes automatic effect controls")
+    eq(god.y,fly.y,"first effect pair shares a row")
+    check(god.x<fly.x,"first effect pair uses separate columns")
+    local ammo=api.controls.role_effect_ammo
+    check(noclip.y>fly.y and ammo.y>noclip.y and speed.y>=ammo.y+ammo.h,"speed has its own row below all effect pairs")
+    check(speed.w>noclip.w,"speed keeps enough width for its value control")
+end
+
+-- Expanded management keeps assignment, role management, permissions and automatic effects visibly grouped.
+do
+    local w=world();local roles=builtinRoles(w)
+    local api=advanced(w,roles,1000)
+    local labels={}
+    for _,label in ipairs(api.labels) do labels[label.text]=label.y end
+    check(labels["Assign a role"]~=nil,"expanded view labels player assignment")
+    check(labels["Manage role"]~=nil,"expanded view labels role template management")
+    check(labels["Permissions: Guest"]~=nil,"expanded view labels role permissions")
+    check(labels["Automatic effects"]~=nil,"expanded view labels automatic effects separately")
+    check(labels["Assign a role"]<labels.Players and labels.Players<labels["Manage role"],"assignment content precedes role management")
 end
 
 -- New category sections begin closed. Their local preference survives reload.
