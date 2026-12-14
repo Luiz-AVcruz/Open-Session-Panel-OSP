@@ -120,7 +120,11 @@ function OSP.installClient()
             if action=="role_reset" then
                 if not r.initial then return false end
                 proposed=r.initial.permissions
-            else proposed=P.resolve("guest",custom).permissions end
+            else
+                local policies=state().roleTools
+                if policies and policies[arg.id] and not P.allows(values,"tool_policy",0,nil,me) then return false end
+                proposed=P.resolve("guest",custom).permissions
+            end
         end
         if templateId then
             for _,p in ipairs(roster()) do if p.host and p.role==templateId then return false end end
@@ -313,6 +317,11 @@ function OSP.installClient()
             if not targetContext then setStatus(T("result_unavailable"));return end
         end
         closeDropdown();typing=false;capturing=false;OSP.PermissionUI.cancelInput();OSP.NumberInput.cancel();InputClear()
+        if action=="role_delete" then
+            arg.toolRules,arg.exclusive=OSP.Permissions.roleToolImpact(state().roleTools or {},arg.id)
+            if arg.toolRules>0 then message=message.."\n"..T("delete_tool_rules",arg.toolRules) end
+            if arg.exclusive>0 then message=message.." "..T("delete_last_release",arg.exclusive) end
+        end
         confirm={action=action,target=target,arg=arg,message=message,targetContext=targetContext}
     end
     local function rgb(c) UiColor(c[1],c[2],c[3],c[4] or 1) end
@@ -2070,7 +2079,7 @@ function OSP.installClient()
     end
     function client.ospResult(ok,code,details,id)
         if not pending or id~=pending then return end
-        local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit",role_name_taken="role_name_taken"}
+        local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit",role_name_taken="role_name_taken",tool_rules_changed="tool_rules_changed"}
         local msg=T(names[code] or "result_error")
         local defaultSaved=ok and lastAction=="players_group" and details and details.defaultsSaved==true
         if defaultSaved then
