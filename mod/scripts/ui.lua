@@ -2316,7 +2316,30 @@ function OSP.installClient()
         else return end
         InputClear()
     end
+    local function identifyPlayer(s,p,now)
+        if s and s.profileHost and p and p.profileChallenge and not host() and IsPlayerValid(me)
+            and (identityHost~=s.profileHost or identityJoin~=p.profileChallenge or p.profileReady==false) and now>=identityRetry then
+            identityRetry=now+1
+            identityPending={host=s.profileHost,join=p.profileChallenge}
+            ServerCall("server.ospIdentify",me,s.profileHost,p.profileChallenge,GetString(ROOT.."identity."..s.profileHost))
+        end
+    end
+    local lastTick
+    function client.handleCommand(command)
+        if command~="quickload" then return end
+        lastTick=nil
+        identityRetry,identityPending=0,nil
+        flightInputReport,strengthInputReport=nil,nil
+        status,notice,shortcutNotice=nil,nil,nil
+        confirm=nil
+        if pending then setStatus(T("request_unknown"),10) end
+        -- Do not replay an interrupted action or reuse its request ID.
+        pending,lastAction,shortcutRequest=nil,nil,nil
+    end
     function client.tick(dt)
+        local now=GetTime()
+        if lastTick and now<lastTick then client.handleCommand("quickload") end
+        lastTick=now
         sentInInputFrame=false
         numericFrame=OSP.NumberInput.sample()
         permissionWheel=InputValue("mousewheel")
@@ -2332,13 +2355,8 @@ function OSP.installClient()
         local s=state()
         local p=findPlayer(me)
         updateCollectiveContext(s,p)
-        if s and s.profileHost and p and p.profileChallenge and not host() and IsPlayerValid(me)
-            and (identityHost~=s.profileHost or identityJoin~=p.profileChallenge) and GetTime()>=identityRetry then
-            identityRetry=GetTime()+1
-            identityPending={host=s.profileHost,join=p.profileChallenge}
-            ServerCall("server.ospIdentify",me,s.profileHost,p.profileChallenge,GetString(ROOT.."identity."..s.profileHost))
-        end
-        if pending and GetTime()-sentAt>=8 then
+        identifyPlayer(s,p,now)
+        if pending and now-sentAt>=8 then
             if shortcutRequest then shortcutMessage(shortcutRequest.action,T("request_unknown"),10);shortcutRequest=nil else setStatus(T("request_unknown"),10) end
             if confirm and confirm.compatibility and confirm.requestId==pending then
                 confirm.requestId=nil;confirm.result=T("request_unknown")
@@ -2423,7 +2441,6 @@ function OSP.installClient()
             -- canusetool (which also blocks grabs and the Plank tool).
             local allowed=not pauseInputBlocked and not menu and not GetBool("game.map.enabled")
                 and GetBool("game.player.interactive")
-            local now=GetTime()
             if not flightInputReport or flightInputReport.allowed~=allowed
                 or flightInputReport.challenge~=own.profileChallenge or flightInputReport.host~=s.profileHost
                 or now-flightInputReport.at>=0.2 then
@@ -2436,7 +2453,6 @@ function OSP.installClient()
             -- Strength is server-owned; this heartbeat only says whether the
             -- local player's current context permits gameplay input.
             local allowed=not pauseInputBlocked and not menu and shortcutContextAllowed()
-            local now=GetTime()
             if not strengthInputReport or strengthInputReport.allowed~=allowed
                 or strengthInputReport.challenge~=own.profileChallenge or strengthInputReport.host~=s.profileHost
                 or now-strengthInputReport.at>=0.2 then
