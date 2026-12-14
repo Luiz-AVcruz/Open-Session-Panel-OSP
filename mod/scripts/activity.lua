@@ -139,6 +139,9 @@ function A.playerOptions(log, selected, T)
         if type(e) == "table" then
             A.addPlayerName(names, seen, e.actor)
             A.addPlayerName(names, seen, e.target)
+            for _,name in ipairs(type(e.targets)=="table" and e.targets or {}) do
+                A.addPlayerName(names,seen,name)
+            end
         end
     end
     if type(selected) == "string" and selected ~= "" and not seen[selected] then
@@ -211,9 +214,16 @@ function A.filtered(log, state, s, T, toolName, clip)
         local key = A.actionKey(e.action)
         local actor = tostring(e.actor or "?")
         local target = type(e.target) == "string" and e.target ~= "" and e.target or "—"
-        local matches = (state.action == "all" or state.action == key)
-            and (state.player == nil or actor == state.player or target == state.player)
+        local targets = type(e.targets) == "table" and e.targets
+        local playerMatches = state.player == nil or actor == state.player or target == state.player
+        if not playerMatches and targets then
+            for _, name in ipairs(targets) do
+                if name == state.player then playerMatches = true; break end
+            end
+        end
+        local matches = playerMatches and (state.action == "all" or state.action == key)
         if matches then
+            if targets and #targets > 0 then target = table.concat(targets, ", ") end
             local detail = A.detailText(e, s, T, toolName, clip)
             local outcomeKey = A.resultKey(e.result)
             local outcome = T(outcomeKey)
