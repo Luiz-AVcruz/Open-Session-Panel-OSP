@@ -298,6 +298,13 @@ def prepare_patch(root, from_ref, to_ref, base_ref, version, output):
                 (current / relative).write_bytes(merged)
         if conflicts:
             raise ValueError("Promotion conflicts: " + ", ".join(conflicts))
+        # An older Stable base can already contain a localized Beta pause label.
+        for name in ("strings.lua", "spanish.lua"):
+            path = current / "mod/scripts" / name
+            if path.is_file():
+                content, changed = re.subn(rb'(pause_button\s*=\s*"[^"\n]*) Beta"', rb'\1"', path.read_bytes())
+                if changed:
+                    path.write_bytes(content)
         code, replacements = re.subn(VERSION, rb"\g<1>" + version.encode() + rb"\g<3>", (current / common).read_bytes())
         if replacements != 1:
             raise ValueError("Unexpected product version declaration")

@@ -115,6 +115,8 @@ class PromotionTest(unittest.TestCase):
         self.output = self.root / "promotion.patch"
         self.git("init", "-qb", "main", "--template=")
         self.write("mod/scripts/common.lua", 'OSP = { version = "1.5.2" }\n')
+        self.write("mod/scripts/strings.lua", 'pause_button = "Session Panel Beta"\npause_button = "Painel da sessão Beta"\n')
+        self.write("mod/scripts/spanish.lua", 'pause_button="Panel de sesión Beta"\n')
         self.write("mod/info.txt", "name = Open Session Panel\n")
         self.write("mod/scripts/example.lua", "-- original\n\n\n\n\nreturn 'savegame.mod.osp.value'\n")
         self.write("mod/scripts/removed.lua", "-- original\n")
@@ -127,6 +129,8 @@ assert '9.9.9' in Path('mod/scripts/common.lua').read_text()
 assert Path('mod/info.txt').read_text() == 'name = Open Session Panel\\n'
 assert Path('mod/scripts/new.lua').exists()
 assert not Path('mod/scripts/removed.lua').exists()
+assert 'Beta' not in Path('mod/scripts/strings.lua').read_text()
+assert 'pause_button="Panel de sesión"' in Path('mod/scripts/spanish.lua').read_text()
 """)
         self.commit()
         self.git("switch", "-qc", "beta")
