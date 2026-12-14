@@ -201,7 +201,6 @@ function OSP.installClient()
         end
         return T("guest")
     end
-    local function keybind() local k=GetString(ROOT.."menu_key");return OSP.validKey(k) and k or "p" end
     local function shortcutContextAllowed()
         -- Tool availability also becomes false while grabbing or using Plank.
         -- Check gameplay and current player state independently of the tool.
@@ -260,8 +259,11 @@ function OSP.installClient()
             resetSelection()
         end
     end
+    local function accessibleTab(id)
+        return personalTab(id) or admin() and (id~="permissions" or rolesAccess())
+    end
     local function setTab(t,keepTarget)
-        t=navigation.choose(t,function(id) return personalTab(id) or admin() and (id~="permissions" or rolesAccess()) end,eligible)
+        t=navigation.choose(t,accessibleTab,eligible)
         if tab~=t then
             closeDropdown();resetTooltip();closeMovement();closeTools();search.activity.search.blur();scroll=0;confirm=nil;typing=false;capturing=false
             shortcuts.cancel();OSP.PermissionUI.closeExpanded();OSP.PermissionUI.cancelInput();OSP.NumberInput.cancel()
@@ -1477,7 +1479,7 @@ function OSP.installClient()
             y=y+math.ceil(#languages/cols)*44+10
         end
         if section("shortcut","menu_key") then
-            label(0,y+9,string.upper(keybind()),18,C.accent,100,true)
+            label(0,y+9,string.upper(shortcuts.menuKey()),18,C.accent,100,true)
             local menuCapture=shortcuts.capture=="menu"
             if button("rebind",130,y,math.min(220,w-130),38,T(menuCapture and "cancel" or "change_key"),"plain",false) then
                 if menuCapture then shortcuts.cancel() else shortcuts.begin("menu") end
@@ -1496,7 +1498,10 @@ function OSP.installClient()
         end
         if section("view_mode","view_mode") then y=y+OSP.ViewMode.draw(api,0,y,w,true)+12 end
         if section("behavior","panel_behavior") then y=y+navigation.drawBehavior(api,0,y,w,true)+12 end
-        if section("navigation","navigation_title") then y=y+navigation.draw(api,0,y,w,true)+12 end
+        if section("navigation","navigation_title") then
+            label(0,y,T("navigation_keys"),15,C.muted,w)
+            y=y+28+navigation.draw(api,0,y+28,w,true)+12
+        end
         if host() and section("effects_on_load","effects_on_load") then
             label(0,y+7,T("effects_on_load_toggle"),16,C.text,w)
             local value=state() and state().effectsOffOnLoad
@@ -1972,7 +1977,7 @@ function OSP.installClient()
         clickConsumed=true;lmbPressed=false;InputClear()
     end
     function search.actions.draw(w,h)
-        label(0,0,T("action_search"),22,C.text,w,true)
+        label(0,0,T("action_search"),22,C.text,w-128,true)
         if button("action_search_input",0,30,w,34,search.actions.input.query.."_","active",false) then
             search.actions.input.focused=true
         end
@@ -1982,6 +1987,7 @@ function OSP.installClient()
         search.actions.index=math.max(1,math.min(#results,search.actions.index))
         local delta=permissionWheel or 0
         if bodyHovered and delta~=0 then search.actions.index=math.max(1,math.min(#results,search.actions.index-(delta>0 and 1 or -1))) end
+        label(w-112,4,search.actions.index.." / "..#results,16,C.muted,112)
         local first=math.min(math.max(1,#results-count+1),math.max(1,search.actions.index-count+1))
         for i=first,math.min(#results,first+count-1) do
             local item=results[i]
@@ -2038,7 +2044,7 @@ function OSP.installClient()
             local x,y,w,h
             if narrow then w=(W-36-(navCols-1)*4)/navCols;h=32;x=18+((i-1)%navCols)*(w+4);y=header+7+math.floor((i-1)/navCols)*36
             else x=12;y=header+18+(i-1)*44;w=side-24;h=36 end
-            if button("tab_"..t,x,y,w,h,T(solo() and t=="players" and "player_solo" or t),tab==t and "active" or "outlined",not admin() and not personalTab(t)) then setTab(t) end
+            if button("tab_"..t,x,y,w,h,T(solo() and t=="players" and "player_solo" or t),tab==t and "active" or "outlined",not accessibleTab(t)) then setTab(t) end
         end
         if not narrow then label(22,H-32,T("version",OSP.version),13,C.muted,side-44) end
         clip={x=cx,y=cy,w=cw,h=ch};bodyHovered=inside(cx,cy,cw,ch,mouseX,mouseY)
@@ -2261,7 +2267,7 @@ function OSP.installClient()
         end
         return false
     end
-    local function collectivePopupOpen() return collectivePopup~=nil end
+
     function search.actions.key()
         if InputPressed("esc") then
             search.actions.open=nil;search.actions.input.blur();lmbPressed=false;InputClear()
@@ -2272,6 +2278,26 @@ function OSP.installClient()
         elseif InputPressed("return") or InputPressed("enter") then
             search.actions.select(search.actions.results()[search.actions.index]);InputClear()
         elseif search.actions.input.key() then search.actions.index=1 end
+    end
+    local function panelKey()
+        if InputPressed(shortcuts.menuKey()) then setMenu(not menu);return end
+        if menu and InputPressed("esc") then
+            if confirm then confirm=nil else setMenu(false) end
+            return
+        end
+        if not menu or confirm or movementSettings or toolsPopup or collectivePopup or permissionExpanded()
+            or OSP.NumberControl.dragging() or shortcuts.modified() then return end
+        if InputPressed("leftarrow") or InputPressed("rightarrow") then
+            local step=InputPressed("leftarrow") and -1 or 1
+            local tabs=navigation.list(function(id) return eligible(id) and accessibleTab(id) end)
+            for i,id in ipairs(tabs) do
+                if id==tab then setTab(tabs[(i-1+step)%#tabs+1]);break end
+            end
+        elseif layout.contentH and (InputPressed("pgup") or InputPressed("pgdown")) then
+            local step=math.max(44,layout.contentH-44)
+            scroll=math.max(0,math.min(maxScroll,scroll+(InputPressed("pgup") and -step or step)))
+        else return end
+        InputClear()
     end
     function client.tick(dt)
         sentInInputFrame=false
@@ -2338,10 +2364,9 @@ function OSP.installClient()
             if shortcuts.message then setStatus(T(shortcuts.message)) end
         elseif typing then consumeText()
         else
-            if InputPressed(keybind()) then setMenu(not menu) end
-            if menu and InputPressed("esc") then if confirm then confirm=nil else setMenu(false) end end
+            panelKey()
         end
-        if menu and bodyHovered and not search.actions.open and not confirm and not movementSettings and not toolsPopup and not collectivePopupOpen() and not dropdown and not permissionExpanded() and not OSP.NumberControl.dragging() then
+        if menu and bodyHovered and not search.actions.open and not confirm and not movementSettings and not toolsPopup and not collectivePopup and not dropdown and not permissionExpanded() and not OSP.NumberControl.dragging() then
             local delta=InputValue("mousewheel")
             if delta~=0 then scroll=math.max(0,math.min(maxScroll,scroll-delta*48)) end
         end
@@ -2350,10 +2375,10 @@ function OSP.installClient()
         OSP.Diagnostics.finish(pauseMarker)
         if not admin() and not personalTab(tab) then setTab("settings") end
         if not wasMenu and not menu and not shortcuts.capture and not typing and not capturing
-            and not confirm and not movementSettings and not toolsPopup and not collectivePopupOpen()
+            and not confirm and not movementSettings and not toolsPopup and not collectivePopup
             and not search.tools.focused and not search.activity.search.focused
             and not OSP.NumberInput.active() and not permissionExpanded() and not OSP.PermissionUI.capturing()
-            and not InputPressed(keybind()) and not shortcuts.modified() then
+            and not InputPressed(shortcuts.menuKey()) and not shortcuts.modified() then
             local action,count=nil,0
             for _,id in ipairs(shortcuts.actions) do
                 local key=shortcuts.binding(id)
@@ -2444,6 +2469,6 @@ function OSP.installClient()
             UiFont("regular.ttf",18);UiAlign("left top");UiTextDisableWildcards(true);rgb(C.text);UiText(notice);UiPop()
         end
     end
-    OSP.UI={getState=function() return {open=menu,tab=tab,selected=selected,confirm=confirm,movementPopup=OSP.copy(movementSettings),collectivePopup=OSP.copy(collectivePopup),collectiveScope=collectiveScope,collectiveSelection=OSP.copy(collectiveSelection),permissionExpanded=permissionExpanded(),permissionViewport=OSP.copy(permissionViewport),roleDropdown=dropdown and {id=dropdown.id,first=dropdown.first,bounds=OSP.copy(dropdown.bounds)} or nil,toolsPopup=OSP.copy(toolsPopup),searchQuery=search.tools.query,searchFocused=search.tools.focused,activity=search.activity.snapshot(),activityPage=pages.activity,activityDropdown=dropdown and dropdown.id:match("^activity_")~=nil and {id=dropdown.id,first=dropdown.first,bounds=OSP.copy(dropdown.bounds)} or nil,keyCapture=shortcuts.capture~=nil,shortcutNotice=shortcutNotice,typing=typing,language=lang(),menuKey=keybind(),requestPending=pending~=nil,pendingId=pending,status=status,layout=OSP.copy(layout),controls=OSP.copy(controls),tooltip=OSP.copy(tooltip),scroll=scroll,maxScroll=maxScroll,filter=filter,toolMode=toolMode,viewMode=viewMode} end,
+    OSP.UI={getState=function() return {open=menu,tab=tab,selected=selected,confirm=confirm,movementPopup=OSP.copy(movementSettings),collectivePopup=OSP.copy(collectivePopup),collectiveScope=collectiveScope,collectiveSelection=OSP.copy(collectiveSelection),permissionExpanded=permissionExpanded(),permissionViewport=OSP.copy(permissionViewport),roleDropdown=dropdown and {id=dropdown.id,first=dropdown.first,bounds=OSP.copy(dropdown.bounds)} or nil,toolsPopup=OSP.copy(toolsPopup),searchQuery=search.tools.query,searchFocused=search.tools.focused,activity=search.activity.snapshot(),activityPage=pages.activity,activityDropdown=dropdown and dropdown.id:match("^activity_")~=nil and {id=dropdown.id,first=dropdown.first,bounds=OSP.copy(dropdown.bounds)} or nil,keyCapture=shortcuts.capture~=nil,shortcutNotice=shortcutNotice,typing=typing,language=lang(),menuKey=shortcuts.menuKey(),requestPending=pending~=nil,pendingId=pending,status=status,layout=OSP.copy(layout),controls=OSP.copy(controls),tooltip=OSP.copy(tooltip),scroll=scroll,maxScroll=maxScroll,filter=filter,toolMode=toolMode,viewMode=viewMode} end,
         open=function(v) setMenu(v==true) end,selectTab=setTab}
 end

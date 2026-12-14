@@ -6,7 +6,7 @@ OSP = OSP or {}
 
 OSP.languages = {
 	en = {
-        action_search="Find actions",
+        action_search="Find actions", navigation_keys="Left / Right: tabs  ·  PgUp / PgDn: scroll",
         action_search_empty="No matching actions.",
         tool_mode_role="By role",
         tool_role_inherit="Inherit",
@@ -331,7 +331,7 @@ OSP.languages = {
 		read_only = "Settings and source information are available to every player.",
 	},
 	pt = {
-        action_search="Buscar ações",
+        action_search="Buscar ações", navigation_keys="Esquerda / Direita: abas  ·  PgUp / PgDn: rolar",
         action_search_empty="Nenhuma ação encontrada.",
         tool_mode_role="Por Role",
         tool_role_inherit="Herdar",

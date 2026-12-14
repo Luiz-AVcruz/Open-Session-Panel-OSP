@@ -2,7 +2,7 @@
 -- AGPL-3.0-or-later; see LICENSE and ADDITIONAL-PERMISSION.
 
 OSP.languages.es = {
-        action_search="Buscar acciones",
+        action_search="Buscar acciones", navigation_keys="Izquierda / Derecha: pestañas  ·  PgUp / PgDn: desplazar",
         action_search_empty="No se encontraron acciones.",
         tool_mode_role="Por rol",
         tool_role_inherit="Heredar",

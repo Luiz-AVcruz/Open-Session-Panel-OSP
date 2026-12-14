@@ -138,4 +138,28 @@ for _,change in ipairs({'removed','reused','host'}) do
  eq(st.selected,11,'invalid selection falls back to self: '..change);eq(st.movementPopup,nil)
  eq(#w.sent,0,'stale popup input cannot mutate a replacement target');check(not e.OSP.NumberInput.active())
 end
+-- Keyboard navigation uses the same destinations and guards as clicks.
+do
+    local w=world(640,480);local e=w.api
+    e.OSP.Navigation.setVisible('session',false)
+    w:tick('p');w:draw();w:tick('rightarrow');eq(w:draw().tab,'tools')
+    w:clickControl('tools_search');w:tick('leftarrow');eq(w:draw().tab,'tools')
+    w:tick('esc');w:tick('leftarrow');eq(w:draw().tab,'players')
+    w:clickControl('player_action_kill');w:tick('rightarrow')
+    check(w:draw().confirm and w:draw().tab=='players','modal keeps keyboard focus')
+    w:tick('esc');w:tick('leftarrow');eq(w:draw().tab,'about')
+    w:tick('leftarrow');eq(w:draw().tab,'settings')
+    w:tick('pgdown');check(w:draw().scroll>0,'page scroll needs no pointer')
+    w:tick('pgup');eq(w:draw().scroll,0)
+    w:clickControl('action_search_open');w:tick('rightarrow');eq(w:draw().tab,'settings')
+    w:tick('esc');w:clickControl('rebind');w:tick('rightarrow');eq(w:draw().tab,'settings')
+    eq(#w.sent,0,'navigation sends no gameplay commands')
+end
+do
+    local w=world(1024,768);local e=w.api
+    e.IsPlayerHost=function() return false end
+    local p=e.shared.osp.players[1];p.host=false;p.admin=false;p.permissions={}
+    w:tick('p');w:draw();w:tick('leftarrow');eq(w:draw().tab,'about','wrap skips unavailable tabs')
+    w:tick('rightarrow');eq(w:draw().tab,'appearance')
+end
 print('PASS navigation behavior and selected-player lifecycle: '..count..' assertions (mock UI)')
