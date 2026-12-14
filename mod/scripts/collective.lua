@@ -40,8 +40,9 @@ function C.validRequest(v)
     return v.value==nil
 end
 function C.validAssignment(v)
-    return context(v) and fields(v,{host=true,actorJoin=true,role=true,targets=true})
+    return context(v) and fields(v,{host=true,actorJoin=true,role=true,roleVersion=true,targets=true})
         and type(v.role)=="string" and #v.role>0 and #v.role<=80 and #v.targets>0
+        and (v.roleVersion==nil or type(v.roleVersion)=="number" and v.roleVersion>=0 and v.roleVersion%1==0)
 end
 function C.matches(player,scope,role,excludeSelf,actor)
     if excludeSelf and player.id==actor then return false end

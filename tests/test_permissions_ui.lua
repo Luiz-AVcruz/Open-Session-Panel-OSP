@@ -30,7 +30,7 @@ local strings={
     permission_view_expand="Manage roles",permission_search="Search permissions by name, ID or category",role_select_label="Role",
     permission_search_empty="No matching permissions.",permission_builtin_readonly="Built-in role is read-only.",
     role_batch_selected="Selected: %d",role_batch_apply_count="Assign role (%d)",role_batch_empty="Select at least one eligible player.",
-    confirm_role_batch="Assign %s to %d eligible players?",
+    confirm_role_one="Assign %s to 1 player?",confirm_role_batch="Assign %s to %d eligible players?",
     role_targets_title="Players",role_targets_none="There are no other players in this session.",
     role_targets_mark_all="Select all",role_targets_clear="Clear",role_targets_hint="Select players from the list.",
     role_targets_eligible="%d players will receive this role.",role_targets_unchanged="No changes for this selection.",
