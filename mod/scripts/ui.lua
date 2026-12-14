@@ -2001,12 +2001,16 @@ function OSP.installClient()
         local searchCaption=T("action_search")
         UiPush();UiFont("regular.ttf",17)
         local searchWidth=math.min(W*.4,math.max(144,UiGetTextSize(searchCaption)+22))
-        UiPop()
         local searchX=W-130-searchWidth
-        rect(18,headerCenter-12,4,24,C.accent);label(31,headerCenter-21/2,T("app_title"),21,C.text,searchX-41,true)
+        local titleText=T("app_title")
+        UiFont("bold.ttf",21)
+        if UiGetTextSize(titleText)>searchX-41 then titleText=titleText:gsub("Open Session Panel","OSP") end
+        local titleEnd=31+UiGetTextSize(titleText)
+        UiPop()
+        rect(18,headerCenter-12,4,24,C.accent);label(31,headerCenter-21/2,titleText,21,C.text,searchX-41,true)
         if not solo() and tab=="tools" and toolMode=="player" then
             local target=findPlayer(selected) or roster()[1]
-            local x=math.max(260,W-490)
+            local x=math.max(titleEnd+12,W-490)
             if target and searchX-8-x>=90 then label(x,headerCenter-14/2,T("selected_short")..": "..target.name,14,C.muted,searchX-8-x) end
         end
         if button("action_search_open",searchX,headerCenter-18,searchWidth,36,searchCaption,"outlined",false) then
