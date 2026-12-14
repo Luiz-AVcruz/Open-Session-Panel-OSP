@@ -205,6 +205,34 @@ do
     addPlayer(off,91);eq(player(off,91).fly,false,'entry-off also suppresses newcomer defaults')
 end
 
+-- Only successful recipients enter Activity, even on a partially failed batch.
+do
+    local w=fresh();local api=w.api
+    local function assign()
+        local ok,code,d=w.command(11,'roles_assign_many',0,assignment(w,11,'helper',{11,23,47}))
+        eq(ok,true,code);eq(d.recipients,nil)
+        local log=api.shared.osp.log
+        local entry=log[#log]
+        eq(entry.argument.targets,nil)
+        return entry
+    end
+    local write=api.SetString
+    api.SetString=function(key,value)
+        if key==profilePath(w,47,'role') then error('simulated failure') end
+        write(key,value)
+    end
+    api.DebugPrint=function() end
+    local entry=assign()
+    eq(entry.result,'partial');eq(entry.failed,1);eq(entry.skipped,1)
+    eq(entry.target,'Player 23');eq(entry.targets,nil)
+    eq(player(w,47).role,'guest','failed role write leaves the previous role active')
+    api.SetString=write
+    entry=assign()
+    eq(entry.affected,1);eq(entry.target,'Player 47');eq(entry.targets,nil)
+    entry=assign()
+    eq(entry.affected,0);eq(entry.target,'');eq(entry.targets,nil)
+end
+
 -- Batch assignment validates the entire authority snapshot before self-demotion.
 do
     local w,make=fresh();w.command(11,'role_assign',23,{id='admin'})
@@ -242,6 +270,9 @@ do
     local before=#w.api.shared.osp.log
     local ok,_,d=w.command(11,'roles_assign_many',0,assignment(w,11,'self',ids))
     eq(ok,true);eq(d.affected,11);eq(#w.api.shared.osp.log,before+1,'one operation for the full lobby')
+    local entry=w.api.shared.osp.log[before+1]
+    eq(#entry.targets,11);eq(entry.target,'')
+    for i,id in ipairs(ids) do eq(entry.targets[i],w.players[id].name) end
     for _,id in ipairs(ids) do eq(player(w,id).role,'self') end
 end
 

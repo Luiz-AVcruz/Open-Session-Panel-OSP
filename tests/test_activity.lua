@@ -27,6 +27,8 @@ local logs={
     {actor='Niña',action='status',target='',result='error',affected=0,skipped=0},
     {seq=2,actor='Twin',action='tool_policy',target='',result='ok',affected=1,skipped=0,argument={id='gun',mode='enabled'}},
 }
+local batch={seq=8,actor='Host',action='roles_assign_many',target='',targets={'Offline','Niña'},
+    result='ok',affected=2,skipped=0,argument={role='helper'}}
 local context={templates={},tools={{id='gun',name='Pistol'}}}
 local function T(key,...)
     return e.OSP.L(key,...)
@@ -57,6 +59,19 @@ check(names.Offline==1,'disconnected historical target remains selectable')
 check(names['Removed player']==1,'selected player stays labelled after leaving the buffer')
 check(names.Team==1 and names.Niña==1,'only names recorded in the log are offered')
 eq(A.playerFromOptionId(A.playerOptionId('Offline')),'Offline','historical player filter id round-trips')
+local batchOptions=A.playerOptions({batch},nil,T);local batchNames={}
+for _,item in ipairs(batchOptions) do batchNames[item.label]=true end
+check(batchNames.Offline and batchNames.Niña,'batch recipients are available in the player selector')
+state=A.new();state.setPlayer('Niña');rows=A.filtered({batch},state,context,T,toolName,clip)
+eq(#rows,1,'recipient filter finds a batch assignment')
+eq(rows[1].target,'Offline, Niña','batch recipients appear in the target column')
+state.setPlayer(nil)
+state.search.query='niña';rows=A.filtered({batch},state,context,T,toolName,clip)
+eq(#rows,1,'batch recipients are searchable without the player filter')
+state.search.query='helper';rows=A.filtered({batch},state,context,T,toolName,clip)
+eq(#rows,1,'batch role remains searchable')
+state.search.query='absent';rows=A.filtered({batch},state,context,T,toolName,clip)
+eq(#rows,0,'non-recipient search does not match a batch assignment')
 
 state=A.new();state.setPlayer('Host');rows=A.filtered(logs,state,context,T,toolName,clip)
 eq(#rows,2,'player filter matches actor or target')

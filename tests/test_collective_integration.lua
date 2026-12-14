@@ -99,6 +99,11 @@ do
     eq(snapshot.targets[1].id,23,'one-peer confirmation targets the non-host player')
     c:clickControl('confirm_accept')
     local ok,code,d=deliver();eq(ok,true,code);eq(d.affected,1)
+    local activity=c.api.OSP.Activity
+    local filter=activity.new();filter.setPlayer('Player 23')
+    local state=c.api.shared.osp
+    local rows=activity.filtered(state.log,filter,state,c.api.OSP.L)
+    eq(#rows,1);eq(rows[1].target,'Player 23');eq(rows[1].entry.action,'roles_assign_many')
     eq(s.api.shared.osp.players[2].role,'self','server applies the one-target assignment')
     eq(s.api.GetString('savegame.mod.osp_beta.players.'..s.identities[23]..'.role'),'self','server persists the one-target assignment')
 end

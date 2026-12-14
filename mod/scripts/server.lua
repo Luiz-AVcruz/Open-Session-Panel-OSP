@@ -190,7 +190,7 @@ function OSP.installServer()
         end
         shared.osp=view
     end
-    local function record(actor,action,target,result,details,arg)
+    local function record(actor,action,target,result,details,arg,recipients)
         sequence=sequence+1
         -- Log only the validated part, never arbitrary extra fields from RPC.
         if action=="rule" then arg={key=arg.key,value=arg.value}
@@ -208,8 +208,10 @@ function OSP.installServer()
             arg={action=arg.action,scope=arg.scope,role=arg.role,enabled=arg.value}
         elseif action=="roles_assign_many" then arg={role=arg.role}
         elseif type(arg)=="table" then arg=nil end
+        local targetName=type(target)=="number" and IsPlayerValid(target) and GetPlayerName(target) or ""
+        if recipients then targetName=#recipients==1 and recipients[1] or "" end
         logs[#logs+1]={seq=sequence,actor=IsPlayerValid(actor) and GetPlayerName(actor) or "?",
-            action=action,target=type(target)=="number" and IsPlayerValid(target) and GetPlayerName(target) or "",
+            action=action,target=targetName,targets=recipients and #recipients>1 and recipients or nil,
             result=result,affected=details and details.affected or 0,skipped=details and details.skipped or 0,failed=details and details.failed or 0,
             inventoryConflicts=details and details.inventoryConflicts or 0,argument=OSP.copy(arg)}
         if #logs>100 then table.remove(logs,1) end
@@ -597,9 +599,9 @@ function OSP.installServer()
         players[p].speed=v;saveField(c,p,"speed",v)
     end,{target=true,persistent=true})
     local function assignRole(c,p,id)
-        players[p].role=id;players[p].admin=id=="admin"
-        SetBool(profileSave..players[p].profile..".admin",id=="admin")
         SetString(profileSave..players[p].profile..".role",id)
+        SetBool(profileSave..players[p].profile..".admin",id=="admin")
+        players[p].role=id;players[p].admin=id=="admin"
         enforceTools(p)
     end
     add("admin",boolean,function(c,p,v) assignRole(c,p,v and "admin" or "guest") end,{target=true,host=true,noHost=true,persistent=true,profileRequired=true})
@@ -1089,6 +1091,7 @@ function OSP.installServer()
     end
     local function runCollective(actor,_,arg,batch)
         local assignment=arg.action==nil
+        if assignment then batch.recipients={} end
         local action=assignment and "role_assign" or arg.action
         local value=assignment and {id=arg.role} or arg.value
         for _,target in ipairs(batch.targets) do
@@ -1096,7 +1099,9 @@ function OSP.installServer()
                 actions[action].run(actor,target.id,value)
                 if target.disabledKey then storeDisabledEffect(players[target.id],target.disabledKey) end
             end)
-            if ok then batch.details.affected=batch.details.affected+1
+            if ok then
+                batch.details.affected=batch.details.affected+1
+                if assignment then batch.recipients[#batch.recipients+1]=GetPlayerName(target.id) end
             else
                 batch.details.failed=batch.details.failed+1
                 DebugPrint("[Open Session Panel] collective "..action..": "..tostring(err))
@@ -1204,7 +1209,7 @@ function OSP.installServer()
             or action=="role_tool_policy" or action=="role_tool_exception_scope") then
             for _,p in ipairs(roster()) do if players[p].ammo then ammoController:tick(p,players[p],true) end end
         end
-        record(actor,action,target,code,details,arg)
+        record(actor,action,target,code,details,arg,prepared and prepared.recipients)
         publish(); reply(actor,ok,code,details,requestId)
     end
     local function flightInputAllowed(p,e)
