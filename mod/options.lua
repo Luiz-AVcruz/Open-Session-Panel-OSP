@@ -61,15 +61,16 @@ local function button(x, y, width, caption, selected, modal, recovery, clipCapti
         OSP.NumberControl.beforeAction()
         shortcuts.cancel();capturing=false
     end
-    local color,edge=OSP.Theme.buttonPaint(colors,recovery and "recovery" or selected and "active" or kind,hovered,clicked)
+    local color,edge=OSP.Theme.buttonPaint(colors,recovery and "recovery" or selected and "active" or kind,hovered,clicked,disabled)
     if color then UiColor(unpack(color));UiRect(width,height) end
     if edge then
         UiColor(unpack(edge));UiRect(width,1)
         UiPush();UiTranslate(0,height-1);UiRect(width,1);UiPop()
         UiRect(1,height);UiPush();UiTranslate(width-1,0);UiRect(1,height);UiPop()
     end
-    label(12, 9, caption, 20, clipCaption and math.max(0, width-24) or nil,
-        recovery and {1,1,1,1} or disabled and colors.disabled or colors.text, clipCaption)
+    if selected then UiColor(unpack(colors.accent));UiRect(3,height) end
+    label(12, (height-20)/2, caption, 20, clipCaption and math.max(0, width-24) or nil,
+        recovery and {1,1,1,1} or disabled and colors.disabled or kind=="danger" and colors.danger or colors.text, clipCaption)
     UiPop()
     return clicked
 end
@@ -206,7 +207,7 @@ function draw()
         shortcuts.reset()
         message = text("preferences_reset")
     end
-    if button(28, 374, 744, text("reset_saved_host")) then
+    if button(28, 374, 744, text("reset_saved_host"),false,false,false,false,false,40,"danger") then
         shortcuts.cancel()
         confirming = true
         capturing = false
@@ -229,7 +230,7 @@ function draw()
         label(22, 20, text("confirmation"), 26)
         label(22, 68, text("reset_saved_host_confirm"), 20, 696)
         if button(22, 216, 330, text("cancel"), false, true) then confirming = false end
-        if button(366, 216, 350, text("confirm"), false, true) then
+        if button(366, 216, 350, text("confirm"), false, true,false,false,false,40,"danger") then
             -- Never clear the whole mod namespace: identity references must survive.
             local profiles = ListKeys(root .. "players")
             for _,key in ipairs({"rules", "tools", "tool_conflict_modes", "role_tools", "role_tools_scoped", "players", "effects_off_on_load", "collective"}) do ClearKey(root .. key) end

@@ -511,7 +511,7 @@ local function drawRoleActions(api,T,roles,role,width,y)
         if api.button("role_edit_custom",x,buttonY,w,36,T("role_edit_short"),"plain",editDisabled) then enterExistingEdit(role,api) end
     end
     local function drawReset(x,w,buttonY)
-        if api.button("role_reset",x,buttonY,w,36,T("role_reset_short"),"plain",resetDisabled) then
+        if api.button("role_reset",x,buttonY,w,36,T("role_reset_short"),"danger",resetDisabled) then
             search.blur();capturingName=false
             api.ask("role_reset",0,resetPayload,T("confirm_role_reset",P.name(role)))
         end
@@ -671,7 +671,7 @@ local function drawEditActions(api,T,role,width,y,fixedY)
         end
         local resetY=fixedY and fixedY+84 or reloadY+42
         local resetPayload={id=role.id,version=role.version}
-        if api.button("role_editor_reset",0,resetY,width,36,T("role_reset_short"),"plain",
+        if api.button("role_editor_reset",0,resetY,width,36,T("role_reset_short"),"danger",
             waiting or not can(api,"role_reset",0,resetPayload)) then
             capturingName=false;search.blur()
             api.ask("role_reset",0,resetPayload,T("confirm_role_reset",P.name(role)))
