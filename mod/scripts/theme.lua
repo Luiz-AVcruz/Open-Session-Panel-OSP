@@ -123,6 +123,13 @@ function Theme.draw(api,x,y,width,bodyOnly)
         local bx=x+(3-rowCount)*(cell+8)/2+((i-1)%3)*(cell+8)
         local by=y+math.floor((i-1)/3)*44
         if api.button("palette_"..name,bx,by,cell,36,OSP.L("palette_"..name),Theme.mode()==name and "active" or "plain") then Theme.select(name) end
+        if cell>=200 then
+            local colors=variants[name] or {}
+            for j,key in ipairs({"back","text","accent"}) do
+                local hex=name=="custom" and GetString(root.."custom."..key) or colors[key]
+                api.rect(bx+cell-52+(j-1)*14,by+11,12,14,decode(hex,classic[key]))
+            end
+        end
     end
     y=y+math.ceil(#Theme.presets/3)*44+8
     if Theme.mode()=="custom" then
@@ -174,22 +181,23 @@ end
 
 function Theme.drawAppearance(api,x,y,width)
     local start=y
-    local function section(id,key)
-        local expanded=OSP.SettingsSections.expanded(id)
-        if api.button("settings_section_"..id,x,y,width,58,"","outlined") then
+    local function section(id,key,summary)
+        local expanded=api.section==id or OSP.SettingsSections.expanded(id)
+        if api.button("settings_section_"..id,x,y,width,58,"",expanded and "active" or "outlined") then
             expanded=not expanded;OSP.SettingsSections.setExpanded(id,expanded);Theme.cancelDrag()
         end
-        api.label(x+10,y+9,OSP.L(key),17,width-48)
+        api.label(x+10,y+9,OSP.L(key),17,width-232)
+        api.label(x+width-212,y+9,summary,15,176,Theme.colors().accent)
         api.image(x+width-28,y+21,expanded and "MOD/ui/section-down.png" or "MOD/ui/section-right.png")
         api.label(x+10,y+33,OSP.L("settings_help_"..id),13,width-48)
         y=y+68;return expanded
     end
-    if section("palette","appearance_colors") then y=y+Theme.draw(api,x,y,width,true)+12 end
-    if section("background","background") then
+    if section("palette","appearance_colors",OSP.L("palette_"..Theme.mode())) then y=y+Theme.draw(api,x,y,width,true)+12 end
+    if section("background","background",Theme.backgroundOpacity().."%") then
         api.label(x,y,OSP.L("appearance_opacity"),16,width);y=y+30
-        api.number("appearance_opacity_value",x,y,width-104,36,Theme.backgroundOpacity(),65,100,0,Theme.setBackgroundOpacity)
+        api.number("appearance_opacity_value",x+56,y,width-112,36,Theme.backgroundOpacity(),65,100,0,Theme.setBackgroundOpacity)
         for i,step in ipairs({-1,1}) do
-            if api.button("appearance_opacity_"..(step<0 and "minus" or "plus"),x+width-104+(i-1)*56,y,48,36,step<0 and "-" or "+","plain") then Theme.setBackgroundOpacity(math.max(65,math.min(100,Theme.backgroundOpacity()+step))) end
+            if api.button("appearance_opacity_"..(step<0 and "minus" or "plus"),i==1 and x or x+width-48,y,48,36,step<0 and "-" or "+","plain") then Theme.setBackgroundOpacity(math.max(65,math.min(100,Theme.backgroundOpacity()+step))) end
         end
         y=y+52
     end

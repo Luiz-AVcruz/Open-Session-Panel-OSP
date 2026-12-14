@@ -1577,7 +1577,7 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     local w=world(unpack(size));local e=w.api;local sections=e.OSP.SettingsSections
     w.reg["savegame.mod.osp_beta.language"]=language
     w:tick("p");w:clickControl("tab_settings")
-    for _,id in ipairs(sections.ids) do check(sections.expanded(id),"all sections start open") end
+    for _,id in ipairs(sections.ids) do eq(sections.expanded(id),id~="collective","legacy preferences preserve the default for collective actions") end
     w:scrollTo("settings_section_language");local before=w:draw()
     local initialMax=before.maxScroll
     local r=before.controls.settings_section_language

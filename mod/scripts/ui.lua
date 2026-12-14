@@ -1452,42 +1452,47 @@ function OSP.installClient()
         page("activity",#rows,per,0,y+per*rowH+6);return y+per*rowH+44
     end
     local function drawSettings()
-        local w=layout.contentW;title(T("settings"),T("settings_subtitle"))
-        local y=76
+        local w=layout.contentW;title(T("settings"))
+        local y=50
         local sections=OSP.SettingsSections
-        local function section(id,key)
+        local function group(key)
+            label(0,y,T(key),17,C.text,w,true)
+            y=y+26
+        end
+        local function section(id,key,summary)
             local expanded=search.actions.section==id or sections.expanded(id)
-            if button("settings_section_"..id,0,y,w,58,"","outlined",false) then
+            if button("settings_section_"..id,0,y,w,54,"",expanded and "active" or "outlined",false) then
                 search.actions.section=nil;expanded=not expanded;sections.setExpanded(id,expanded)
                 if id=="shortcut" then shortcuts.cancel();capturing=false end
             end
-            label(10,y+9,T(key),17,C.text,w-48)
-            UiPush();UiTranslate(w-28,y+21);rgb(C.muted)
+            label(10,y+7,T(key),17,C.text,w-(summary and 232 or 48))
+            if summary then label(w-212,y+8,summary,15,C.accent,176) end
+            UiPush();UiTranslate(w-28,y+19);rgb(C.muted)
             UiImage(expanded and "MOD/ui/section-down.png" or "MOD/ui/section-right.png");UiPop()
-            label(10,y+33,T("settings_help_"..id),13,C.muted,w-48)
-            y=y+68
+            label(10,y+30,T(id=="collective" and "collective_settings_help" or "settings_help_"..id),13,C.muted,w-48)
+            y=y+62
             return expanded
         end
         local api={
             label=function(x,py,value,size,width) label(x,py,value,size,C.text,width) end,
             button=function(id,x,py,width,height,value,kind) return button(id,x,py,width,height,value,kind,false) end,
         }
-        if section("language","language") then
+        group("settings_subtitle")
+        if section("language","language",string.upper(lang())) then
             local languages=OSP.languageOptions;local gap=8
             local cols=math.min(#languages,math.max(1,math.floor((w+gap)/136)))
             local bw=(w-gap*(cols-1))/cols
             for i,language in ipairs(languages) do
                 local x=((i-1)%cols)*(bw+gap);local row=math.floor((i-1)/cols)
-                if button("language_"..language.id,x,y+row*44,bw,38,T(language.key),lang()==language.id and "active" or "plain",false) then
+                if button("language_"..language.id,x,y+row*44,bw,36,T(language.key),lang()==language.id and "active" or "plain",false) then
                     SetString(ROOT.."language",language.id);setStatus(T("preference_saved"))
                 end
             end
             y=y+math.ceil(#languages/cols)*44+10
         end
-        if section("shortcut","menu_key") then
-            label(0,y+9,string.upper(shortcuts.menuKey()),18,C.accent,100,true)
+        if section("shortcut","menu_key",string.upper(shortcuts.menuKey())) then
             local menuCapture=shortcuts.capture=="menu"
-            if button("rebind",130,y,math.min(220,w-130),38,T(menuCapture and "cancel" or "change_key"),"plain",false) then
+            if button("rebind",0,y,math.min(240,w),36,T(menuCapture and "cancel" or "change_key"),"plain",false) then
                 if menuCapture then shortcuts.cancel() else shortcuts.begin("menu") end
                 capturing=shortcuts.capture=="menu";typing=false;confirm=nil
             end
@@ -1502,57 +1507,54 @@ function OSP.installClient()
                 y=OSP.PermissionUI.drawAccess(api,T,own.permissions or {},w,y+34)
             end
         end
-        if section("view_mode","view_mode") then y=y+OSP.ViewMode.draw(api,0,y,w,true)+12 end
+        group("interface_settings")
+        if section("view_mode","view_mode",T("view_"..OSP.ViewMode.get())) then y=y+OSP.ViewMode.draw(api,0,y,w,true)+12 end
         if section("behavior","panel_behavior") then y=y+navigation.drawBehavior(api,0,y,w,true)+12 end
         if section("navigation","navigation_title") then
             label(0,y,T("navigation_keys"),15,C.muted,w)
             y=y+28+navigation.draw(api,0,y+28,w,true)+12
         end
-        if host() and section("effects_on_load","effects_on_load") then
+        if not host() then return y end
+        group("host_preferences")
+        if section("effects_on_load","effects_on_load") then
             label(0,y+7,T("effects_on_load_toggle"),16,C.text,w)
             local value=state() and state().effectsOffOnLoad
             local known=type(value)=="boolean"
-            if button("effects_on_load_on",0,y+34,84,36,T("effects_on_load_on"),value==true and "active" or "plain",not known) and value~=true then
+            if button("effects_on_load_on",0,y+34,148,36,T("effects_on_load_on"),value==true and "active" or "plain",not known) and value~=true then
                 command("effects_off_on_load",0,true)
             end
-            if button("effects_on_load_off",92,y+34,84,36,T("effects_on_load_off"),value==false and "active" or "plain",not known) and value~=false then
+            if button("effects_on_load_off",156,y+34,148,36,T("effects_on_load_off"),value==false and "active" or "plain",not known) and value~=false then
                 command("effects_off_on_load",0,false)
             end
             label(0,y+78,T("effects_on_load_keeps"),13,C.muted,w)
             y=y+106
         end
-        if host() and not solo() then
-            local expanded=GetString(ROOT.."settings.collapsed.collective")=="0"
-            if button("settings_section_collective",0,y,w,58,"","outlined",false) then
-                expanded=not expanded;SetString(ROOT.."settings.collapsed.collective",expanded and "0" or "1")
+        if not solo() and section("collective","collective_actions") then
+            local value=state() and state().collectiveFuture
+            local known=type(value)=="boolean"
+            label(0,y+7,T("collective_future_label"),16,C.text,w)
+            local choiceW=math.min(300,math.floor((w-8)/2))
+            if button("collective_future_off",0,y+34,choiceW,36,T("collective_future_present"),value==false and "active" or "plain",not known or pending) and value~=false then
+                command("collective_future",0,false)
             end
-            label(10,y+9,T("collective_actions"),17,C.text,w-48)
-            UiPush();UiTranslate(w-28,y+21);rgb(C.muted)
-            UiImage(expanded and "MOD/ui/section-down.png" or "MOD/ui/section-right.png");UiPop()
-            label(10,y+33,T("collective_settings_help"),13,C.muted,w-48)
-            y=y+68
-            if expanded then
-                local value=state() and state().collectiveFuture
-                local known=type(value)=="boolean"
-                label(0,y+7,T("collective_future_label"),16,C.text,w)
-                local choiceW=math.min(300,math.floor((w-8)/2))
-                if button("collective_future_off",0,y+34,choiceW,38,T("collective_future_present"),value==false and "active" or "plain",not known or pending) and value~=false then
-                    command("collective_future",0,false)
-                end
-                if button("collective_future_on",choiceW+8,y+34,choiceW,38,T("collective_future_all"),value==true and "active" or "plain",not known or pending) and value~=true then
-                    command("collective_future",0,true)
-                end
-                label(0,y+80,T("collective_future_help"),13,C.muted,w)
-                y=y+112
+            if button("collective_future_on",choiceW+8,y+34,choiceW,36,T("collective_future_all"),value==true and "active" or "plain",not known or pending) and value~=true then
+                command("collective_future",0,true)
             end
+            label(0,y+80,T("collective_future_help"),13,C.muted,w)
+            y=y+112
         end
         return y
     end
     local function drawAppearance()
         local w=layout.contentW;title(T("appearance"),T("appearance_subtitle"))
         return 76+OSP.Theme.drawAppearance({
+                section=search.actions.section,
                 label=function(x,py,value,size,width,color) label(x,py,value,size,color or C.text,width) end,
-                button=function(id,x,y,width,height,value,kind) return button(id,x,y,width,height,value,kind,false) end,
+                button=function(id,x,y,width,height,value,kind)
+                    local clicked=button(id,x,y,width,height,value,kind,false)
+                    if clicked and id:match("^settings_section_") then search.actions.section=nil end
+                    return clicked
+                end,
                 image=function(x,y,path) UiPush();UiTranslate(x,y);rgb(C.muted);UiImage(path);UiPop() end,
                 number=numberField,
                 rect=rect,
@@ -1930,9 +1932,13 @@ function OSP.installClient()
         {"tools","tool_mode_role","tool_mode_role",aliases={en="role tools",pt="ferramentas por role",es="herramientas por rol"}},
         {"permissions","permission_view_expand","permission_view_expand"},
         {"activity","activity_search","activity_search",aliases={en="history | log",pt="historico | log",es="historial | log"}},
-        {"settings","my_access","settings_section_access",nil,"access"},{"settings","language","settings_section_language"},{"settings","menu_key","rebind",nil,"shortcut"},
-        {"settings","view_mode","settings_section_view_mode"},{"settings","panel_behavior","settings_section_behavior"},
-        {"settings","navigation_title","settings_section_navigation"},
+        {"settings","my_access","settings_section_access",nil,"access"},{"settings","language","settings_section_language",nil,"language"},{"settings","menu_key","rebind",nil,"shortcut"},
+        {"settings","view_mode","settings_section_view_mode",nil,"view_mode"},{"settings","panel_behavior","settings_section_behavior",nil,"behavior"},
+        {"settings","navigation_title","settings_section_navigation",nil,"navigation"},
+        {"settings","effects_on_load","settings_section_effects_on_load",nil,"effects_on_load"},
+        {"settings","collective_actions","settings_section_collective",nil,"collective",aliases={en="collective actions",pt="acoes coletivas",es="acciones colectivas"}},
+        {"appearance","palette","settings_section_palette",nil,"palette"},
+        {"appearance","appearance_opacity","settings_section_background",nil,"background"},
         {"appearance","appearance",""},{"about","about",""},{"debug","debug",""},
     }
     function search.actions.results()
@@ -1954,6 +1960,8 @@ function OSP.installClient()
                     and (verb~="eject" or p.vehicle)
                     and (verb~="go_back" or not solo() and findPlayer(me) and findPlayer(me).canGoBack)
                     and (p.profileReady~=false or not (verb=="god" or verb=="freeze" or verb=="fly" or verb=="noclip" or verb=="reset_player" or verb=="strength" or verb=="ammo" or verb=="speed"))
+            elseif canVisit and id=="settings_section_effects_on_load" then canVisit=host()
+            elseif canVisit and id=="settings_section_collective" then canVisit=host() and not solo()
             elseif canVisit and id=="announcement_field" then canVisit=not solo() and allowed("announce",0)
             elseif canVisit and id=="tool_mode_role" then canVisit=not solo() and allowed("tool_policy",0) end
             local aliases=item.aliases and item.aliases[language]
