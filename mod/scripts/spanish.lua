@@ -31,7 +31,8 @@ OSP.languages.es = {
         tool_source_player="Regla individual",
         tool_source_exception="Excepción",
 
-	appearance="Apariencia", appearance_colors="Colores", appearance_subtitle="Colores personales y estilo del menú.", palette_graphite="Grafito", background="Fondo", settings_help_background="Ajusta la opacidad del fondo principal.", appearance_opacity="Opacidad del fondo (%)", appearance_restore="Restaurar apariencia predeterminada",
+	panel_size="Texto y ventana", text_size="Fuente y controles", window_size="Ventana del panel", settings_help_scale="Solo en el juego. El tamaño se adapta a la pantalla.",
+        appearance="Apariencia", appearance_colors="Colores", appearance_subtitle="Colores personales y estilo del menú.", palette_graphite="Grafito", background="Fondo", settings_help_background="Ajusta la opacidad del fondo principal.", appearance_opacity="Opacidad del fondo (%)", appearance_restore="Restaurar apariencia predeterminada",
 	settings_help_language="Elige el idioma del panel.", settings_help_shortcut="Tecla para abrir y cerrar el panel.", settings_help_view_mode="Elige el diseño para un jugador o multijugador.", settings_help_navigation="Elige qué pestañas aparecen en el panel.", settings_help_palette="Elige un tema o personaliza los colores.",
 	panel_behavior="Comportamiento del panel", settings_help_behavior="Selección de jugador y pestaña que aparece al abrir.",
 	behavior_selection="Volver a seleccionarte", behavior_selection_keep="Mantener selección", behavior_selection_close="Al cerrar", behavior_selection_leave="Al salir de la pestaña",

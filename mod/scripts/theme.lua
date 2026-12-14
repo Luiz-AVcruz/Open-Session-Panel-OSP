@@ -72,8 +72,28 @@ function Theme.buttonPaint(colors,kind,hover,clicked,disabled)
     if kind=="danger" then edge=colors.danger end
     return fill,edge
 end
+local sizes={90,100,110,125}
+local function preference(key)
+    local saved=tonumber(GetString(root..key))
+    for _,size in ipairs(sizes) do if saved==size then return size end end
+    return 100
+end
+
+-- Keep the smallest supported layout reachable even after a resolution change.
+function Theme.panelSize(canvas)
+    local zoom=math.min(preference("text_size")/100,canvas.w/640,canvas.h/480)
+    local window=preference("window_size")/100
+    local function dimension(available,limit,fraction,minimum)
+        local preferred=math.min(limit,available*fraction)*window
+        return math.max(minimum,math.min(available*.96,preferred)/zoom)
+    end
+    return {w=canvas.w/zoom,h=canvas.h/zoom,scale=zoom,
+        panelW=dimension(canvas.w,1120,.85,544),panelH=dimension(canvas.h,720,.82,393.6)}
+end
+
 function Theme.resetAppearance()
     Theme.reset();Theme.setBackgroundOpacity(98)
+    SetString(root.."text_size","100");SetString(root.."window_size","100")
 end
 function Theme.colors()
     local colors = OSP.copy(classic)
@@ -200,6 +220,19 @@ function Theme.drawAppearance(api,x,y,width)
             if api.button("appearance_opacity_"..(step<0 and "minus" or "plus"),i==1 and x or x+width-48,y,48,36,step<0 and "-" or "+","plain") then Theme.setBackgroundOpacity(math.max(65,math.min(100,Theme.backgroundOpacity()+step))) end
         end
         y=y+52
+    end
+    if section("scale","panel_size",preference("text_size").."% / "..preference("window_size").."%") then
+        local cell=(width-24)/4
+        for _,key in ipairs({"text_size","window_size"}) do
+            api.label(x,y,OSP.L(key),16,width)
+            local current=preference(key)
+            for i,size in ipairs(sizes) do
+                if api.button(key.."_"..size,x+(i-1)*(cell+8),y+24,cell,36,size.."%",current==size and "active" or "plain") then
+                    SetString(root..key,tostring(size))
+                end
+            end
+            y=y+72
+        end
     end
     if api.button("appearance_restore",x,y,width,36,OSP.L("appearance_restore"),"recovery") then Theme.resetAppearance() end
     return y+48-start

@@ -147,7 +147,7 @@ for _,id in ipairs({'palette','background'}) do
     Sections.setExpanded(id,false)
 end
 imagePaths={};local height=t.drawAppearance(appearanceApi,0,0,600)
-check(height>0 and #imagePaths==2,'Appearance draws a visible arrow per section')
+check(height>0 and #imagePaths==3,'Appearance draws a visible arrow per section')
 check(not Sections.expanded('palette') and not Sections.expanded('background'),'Appearance groups default collapsed')
 appearanceClick='settings_section_palette';t.drawAppearance(appearanceApi,0,0,600)
 check(Sections.expanded('palette'),'palette group opens')

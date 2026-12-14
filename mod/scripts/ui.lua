@@ -1939,6 +1939,7 @@ function OSP.installClient()
         {"settings","collective_actions","settings_section_collective",nil,"collective",aliases={en="collective actions",pt="acoes coletivas",es="acciones colectivas"}},
         {"appearance","palette","settings_section_palette",nil,"palette"},
         {"appearance","appearance_opacity","settings_section_background",nil,"background"},
+        {"appearance","panel_size","settings_section_scale",nil,"scale",aliases={en="font zoom window size",pt="fonte zoom janela",es="fuente zoom ventana"}},
         {"appearance","appearance",""},{"about","about",""},{"debug","debug",""},
     }
     function search.actions.results()
@@ -2009,7 +2010,7 @@ function OSP.installClient()
                 i==search.actions.index and "active" or "outlined",false) then search.actions.select(item);return end
         end
     end
-    local function render()
+    local function render(canvas)
         setTab(tab)
         checkConfirmationTarget()
         compatibility.validate()
@@ -2017,12 +2018,12 @@ function OSP.installClient()
         refreshViewMode()
         OSP.NumberControl.beginFrame(numericFrame)
         local tabs=navigation.list(eligible);local navCols=math.min(4,#tabs)
-        local canvas=UiCanvasSize();local W=math.min(1120,canvas.w*.85);local H=math.min(720,canvas.h*.82)
+        local W,H=canvas.panelW,canvas.panelH
         local ox=(canvas.w-W)/2;local oy=(canvas.h-H)/2;local narrow=W<900
         local header=58;local headerCenter=header/2;local side=narrow and 0 or 174;local navH=narrow and (6+math.ceil(#tabs/navCols)*36) or 0
         local cx=narrow and 18 or side+22;local cy=header+navH+18
         local cw=W-cx-18;local ch=H-cy-18
-        layout={w=W,h=H,ox=ox,oy=oy,contentX=cx,contentY=cy,contentW=cw,contentH=ch,narrow=narrow}
+        layout={w=W,h=H,scale=canvas.scale,ox=ox,oy=oy,contentX=cx,contentY=cy,contentW=cw,contentH=ch,narrow=narrow}
         controls={};UiPush();UiTranslate(ox,oy);UiAlign("left top");UiWindow(W,H,true)
         mouseX,mouseY=UiGetMousePos();drawOx,drawOy=ox,oy
         rect(0,0,W,H,C.back);rect(0,0,W,header,C.side);rect(0,header-1,W,1,C.line)
@@ -2102,10 +2103,9 @@ function OSP.installClient()
         drawPlayerTooltip();drawMovementPopup();drawToolsPopup();drawCollectivePopup();if not permissionExpanded() then drawModal() end
         OSP.NumberControl.endFrame(clickConsumed);UiPop()
     end
-    local function drawPermissionModal()
+    local function drawPermissionModal(canvas)
         if not permissionExpanded() then return end
         if not menu or tab~="permissions" or not rolesAccess() then OSP.PermissionUI.closeExpanded();closeDropdown();return end
-        local canvas=UiCanvasSize()
         local w,h=math.min(1320,canvas.w*.94),math.min(900,canvas.h*.90)
         local x,y=(canvas.w-w)/2,(canvas.h-h)/2
         local mx,my=UiGetMousePos()
@@ -2449,6 +2449,8 @@ function OSP.installClient()
         if not menu or tab~="appearance" then OSP.Theme.cancelDrag() end
         clickConsumed=false;permissionViewport=nil
         if menu then
+            local canvas=OSP.Theme.panelSize(UiCanvasSize())
+            UiPush();UiScale(canvas.scale)
             if dropdown then
                 local mx,my=UiGetMousePos();local d=dropdown
                 if lmbPressed and not inside(d.field.x,d.field.y,d.field.w,d.field.h,mx,my)
@@ -2458,7 +2460,8 @@ function OSP.installClient()
                 if dropdown then dropdown.seen=false end
             end
             numericFrame.mousePressed=lmbPressed and not clickConsumed
-            UiMakeInteractive();render();drawPermissionModal();drawDropdown();permissionWheel=0;lmbPressed=false;return
+            UiMakeInteractive();render(canvas);drawPermissionModal(canvas);drawDropdown();UiPop()
+            permissionWheel=0;lmbPressed=false;return
         end
         lmbPressed=false
         local canvas=UiCanvasSize()

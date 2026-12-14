@@ -35,6 +35,7 @@ OSP.languages = {
         tool_source_player="Player rule",
         tool_source_exception="Exception",
 
+        panel_size="Text and window", text_size="Text and controls", window_size="Panel window", settings_help_scale="In-game panel only. Sizes adjust to fit the screen.",
         appearance="Appearance",appearance_colors="Colors",appearance_subtitle="Personal colors and menu styling.",palette_graphite="Graphite",background="Background",settings_help_background="Adjust the main background opacity.",appearance_opacity="Background opacity (%)",appearance_restore="Restore default appearance",
         settings_help_language="Choose the panel language.",settings_help_shortcut="Key used to open and close the panel.",settings_help_view_mode="Choose the solo or multiplayer layout.",settings_help_navigation="Choose which tabs appear in the panel.",settings_help_palette="Choose a theme or customize the colors.",
         panel_behavior="Panel behavior",settings_help_behavior="Player selection and the tab shown when opening.",
@@ -360,6 +361,7 @@ OSP.languages = {
         tool_source_player="Regra individual",
         tool_source_exception="Exceção",
 
+        panel_size="Texto e janela", text_size="Fonte e controles", window_size="Janela do painel", settings_help_scale="Só no painel em jogo. O tamanho se adapta à tela.",
         appearance="Aparência",appearance_colors="Cores",appearance_subtitle="Cores e acabamento pessoal do menu.",palette_graphite="Grafite",background="Fundo",settings_help_background="Ajuste a opacidade do fundo principal.",appearance_opacity="Opacidade do fundo (%)",appearance_restore="Restaurar aparência padrão",
         settings_help_language="Escolha o idioma do painel.",settings_help_shortcut="Tecla para abrir e fechar o painel.",settings_help_view_mode="Escolha o layout para solo ou multiplayer.",settings_help_navigation="Escolha quais abas aparecem no painel.",settings_help_palette="Escolha um tema ou personalize as cores.",
         panel_behavior="Comportamento do painel",settings_help_behavior="Seleção de jogador e aba ao abrir o painel.",
