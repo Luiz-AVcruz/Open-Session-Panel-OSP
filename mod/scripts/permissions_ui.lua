@@ -402,14 +402,19 @@ local function drawRoleEffects(api,T,role,width,y,editing)
     end
     y=y+api.paragraph(0,y,T("role_effects_help"),13,width)+10
     local pending=isPending(api)
-    for _,id in ipairs(roleEffects) do
+    local columns=width>=620 and 2 or 1
+    local columnWidth=columns==2 and (width-8)/2 or width
+    for itemIndex,id in ipairs(roleEffects) do
         local value=effects[id]
+        local index=itemIndex-1
+        local rowY=y+math.floor(index/columns)*44
+        local x=(index%columns)*(columnWidth+8)
         local function choice(suffix,x,w,text,nextValue)
             local proposed={id=role.id,permissions=role.permissions,effects=OSP.copy(effects)}
             proposed.effects[id]=nextValue
             if nextValue and id=="fly" then proposed.effects.noclip=nil end
             if nextValue and id=="noclip" then proposed.effects.fly=nil end
-            if api.button("role_effect_"..id..suffix,x,y,w,32,text,value and suffix=="" and "active" or "outlined",
+            if api.button("role_effect_"..id..suffix,x,rowY,w,36,text,value and suffix=="" and "active" or "outlined",
                 pending or not canSaveRole(api,proposed)) then
                 draft.effects=proposed.effects
                 search.blur();capturingName=false
@@ -418,27 +423,27 @@ local function drawRoleEffects(api,T,role,width,y,editing)
         local label=T("permission_"..id).." · "
         if id=="speed" then
             choice("_down",0,38,"−",math.max(.5,(value or 1)-.25))
-            choice("",42,width-84,label..(value and string.format("%.3g×",value) or T("role_effect_default")),not value and 1 or nil)
+            choice("",46,width-92,label..(value and string.format("%.3g×",value) or T("role_effect_default")),not value and 1 or nil)
             choice("_up",width-38,38,"+",math.min(3,(value or 1)+.25))
         else
-            choice("",0,width,label..T(value and "effects_on_load_on" or "effects_on_load_off"),not value or nil)
+            choice("",x,columnWidth,label..T(value and "effects_on_load_on" or "effects_on_load_off"),not value or nil)
         end
-        y=y+37
     end
-    return y
+    return y+math.ceil(#roleEffects/columns)*44
 end
 
 local function drawSearch(api,T,x,y,width,reserveRight)
     local available=math.max(120,width-(reserveRight or 0))
-    local inputWidth=math.max(60,available-48)
-    local clearX=x+available-40
+    local clearWidth=math.min(90,math.max(40,available-68))
+    local inputWidth=math.max(60,available-clearWidth-8)
+    local clearX=x+available-clearWidth
     local shown=search.query
     if shown=="" then shown=T("permission_search") end
     if search.focused then shown=shown.."_" end
     if api.button("permission_view_search",x,y,inputWidth,34,shown,search.focused and "active" or "plain",false) then
         capturingName=false;search.focused=true
     end
-    if api.button("permission_view_search_clear",clearX,y,40,34,"X","plain",search.query=="") then
+    if api.button("permission_view_search_clear",clearX,y,clearWidth,34,T("role_targets_clear"),"plain",search.query=="") then
         search.clear();capturingName=false;search.blur();expandedScroll=0
     end
     return y+43
@@ -549,7 +554,6 @@ end
 local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     options=options or {}
     local includeApply=options.apply~=false
-    local includeManage=options.manage==true
     local all=type(api.players)=="function" and api.players() or player and {player} or {}
     local players={}
     for _,p in ipairs(all) do if not p.host then players[#players+1]=p end end
@@ -567,7 +571,7 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     local roleWidth=wide and 320 or width
     local roleX=wide and listWidth+24 or 0
     local roleY=wide and y or y+listHeight+18
-    local roleHeight=includeApply and (includeManage and 216 or 172) or 116
+    local roleHeight=includeApply and 172 or 116
     if api.panel then
         api.panel(0,y,listWidth,listHeight)
         api.panel(roleX,roleY,roleWidth,roleHeight)
@@ -626,12 +630,12 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
         or selectionCount()>0 and T("role_targets_unchanged") or T("role_targets_hint")
     api.label(roleX+16,roleY+92,hint,13,roleWidth-32,true)
     if includeApply then drawAssignmentApply(api,T,role,targets,arg,roleX+16,roleY+124,roleWidth-32) end
-    if includeManage and api.button("permission_view_expand",roleX+16,roleY+168,math.min(180,roleWidth-32),36,T("permission_view_expand"),"outlined",false) then UI.openExpanded() end
     return role,math.max(y+listHeight,roleY+roleHeight)+12,targets,arg
 end
 
 local function drawAssignmentManagement(api,T,roles,player,width,y,includeApply,rows)
-    local role,bottom,targets,arg=drawUnifiedAssignment(api,T,roles,player,width,y,{apply=includeApply,rows=rows or 4})
+    api.label(0,y,T("role_assignment_title"),18,width,false,true)
+    local role,bottom,targets,arg=drawUnifiedAssignment(api,T,roles,player,width,y+27,{apply=includeApply,rows=rows or 4})
     api.label(0,bottom+6,T("role_custom_section"),18,width)
     bottom=drawRoleActions(api,T,roles,role,width,bottom+35)
     return role,bottom,targets,arg
@@ -698,7 +702,10 @@ local function drawCompact(api,T,roles,player,width,role)
         if width>=720 then rows=math.max(1,math.min(6,math.floor((api.height()-y-142)/46)))
         else rows=math.max(2,math.min(6,math.floor((api.height()-350)/46))) end
     end
-    local _,bottom=drawUnifiedAssignment(api,T,roles,player,width,y,{manage=true,rows=rows})
+    local manageWidth=math.min(180,width)
+    if api.button("permission_view_expand",width-manageWidth,y,manageWidth,36,T("permission_view_expand"),"outlined",false) then UI.openExpanded() end
+    api.label(0,y+8,T("role_assignment_title"),18,math.max(0,width-manageWidth-8),false,true)
+    local _,bottom=drawUnifiedAssignment(api,T,roles,player,width,y+44,{rows=rows})
     return bottom
 end
 

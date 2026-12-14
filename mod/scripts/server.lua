@@ -276,6 +276,8 @@ function OSP.installServer()
         elseif resolvedRole~=nil then role=resolvedRole.id
         elseif not isHost(p) then role=playerRole(p).id end
         local rule=role and roleTools[role] and roleTools[role][id]
+        -- Guest is only a placeholder until the saved profile is known.
+        if not e.profile and rule=="enabled" then rule=nil end
         local requiresGrant=role and (rule=="disabled" or roleAllowCount[id]~=nil and rule~="enabled")
         local grants=e.roleGrants[id]
         local roleGrant=grants and (scopedExceptions and grants[role] or not scopedExceptions and next(grants)~=nil)
@@ -384,8 +386,9 @@ function OSP.installServer()
         local want=roleToolState(p,id,resolvedRole)
         if want==nil then
             if not e.toolManaged[id] then return false end
-            e.toolManaged[id]=nil
-            return applyTool(p,id,e.toolBase[id],resolvedRole)
+            local conflict=applyTool(p,id,e.toolBase[id],resolvedRole)
+            e.toolManaged[id],e.toolBase[id]=nil,nil
+            return conflict
         end
         if e.toolBase[id]==nil then e.toolBase[id]=IsToolEnabled(id,p) end
         e.toolManaged[id]=true
@@ -954,7 +957,8 @@ function OSP.installServer()
         if target~=0 then return "invalid" end
         local entries=roleTools[v.role]
         local current=entries and entries[v.id] or "default"
-        if v.previous~=nil and v.previous~=current
+        if v.roleVersion~=nil and v.roleVersion~=storedRole(v.role).version
+            or v.previous~=nil and v.previous~=current
             or v.releases~=nil and v.releases~=(roleAllowCount[v.id] or 0) then return "conflict" end
     end})
     add("role_tool_exception_scope",boolean,function(_,_,value)
@@ -1217,6 +1221,16 @@ function OSP.installServer()
     end
     add("players_group",C.validRequest,runCollective,{prepare=function(actor,arg) return prepareCollective(actor,arg,false) end})
     add("roles_assign_many",C.validAssignment,runCollective,{prepare=function(actor,arg) return prepareCollective(actor,arg,true) end})
+    function server.handleCommand(command)
+        if command~="quickload" then return end
+        -- Only transient timers belong to the old timeline. Keep profiles and join markers.
+        lastRequest,removalSeen,refreshAt={},{},0
+        flightInputClock=GetTime()
+        for _,e in pairs(players) do
+            e.jumpAt,e.flightInputAt,e.strengthInputAt=nil,nil,nil
+            e.toolProbes={}
+        end
+    end
     function server.ospCommand(actor,action,target,arg,requestId,targetContext)
         if not OSP.finite(actor) or not IsPlayerValid(actor) then return end
         syncPlayers()
@@ -1290,7 +1304,11 @@ function OSP.installServer()
         if disabledKey and not players[target].profile then deny("unavailable");return end
         -- Throttle accepted requests, not permission revocations (which must win immediately).
         local now=GetTime()
-        if action~="admin" and action~="role_assign" and action~="roles_assign_many" and action~="role_save" and action~="role_reset" and action~="role_delete" and lastRequest[actor] and now-lastRequest[actor]<0.05 then deny("rate_limited"); return end
+        local elapsed=lastRequest[actor] and now-lastRequest[actor]
+        if elapsed and elapsed>=0 and elapsed<0.05 and action~="admin" and action~="role_assign"
+            and action~="roles_assign_many" and action~="role_save" and action~="role_reset" and action~="role_delete" then
+            deny("rate_limited");return
+        end
         lastRequest[actor]=now
         local ok,details=pcall(function()
             local result=def.run(actor,target,arg,prepared)
@@ -1427,10 +1445,12 @@ function OSP.installServer()
         ClientCall(actor,"client.ospIdentity",profileHost,e.challenge,e.profile)
     end
     function server.tick()
-        flightInputClock=GetTime()
+        local now=GetTime()
+        if now<flightInputClock then refreshAt=0 end
+        flightInputClock=now
         syncPlayers()
-        local refresh=GetTime()>=refreshAt
-        if refresh then refreshAt=GetTime()+0.2;refreshTools() end
+        local refresh=now>=refreshAt
+        if refresh then refreshAt=now+0.2;refreshTools() end
         -- Only names/UI publication wait for the 5 Hz catalog refresh.
         -- A saved policy must see its tool as soon as the engine registers it.
         for id in pairs(policies) do

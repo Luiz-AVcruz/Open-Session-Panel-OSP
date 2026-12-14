@@ -75,7 +75,7 @@ function N.drawBehavior(api,x,y,width,bodyOnly)
     local top=y
     if not bodyOnly then api.label(x,y,OSP.L("panel_behavior"),20,width);y=y+32 end
     api.label(x,y,OSP.L("behavior_selection"),16,width);y=y+28
-    local cols=width>=600 and 3 or 1
+    local cols=width>=700 and 3 or 1
     local bw=(width-8*(cols-1))/cols
     for i,value in ipairs({"keep","close","leave"}) do
         if api.button("behavior_selection_"..value,x+((i-1)%cols)*(bw+8),y+math.floor((i-1)/cols)*44,bw,36,

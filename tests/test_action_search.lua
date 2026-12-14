@@ -31,4 +31,22 @@ do
     for key in ('invencivel'):gmatch('.') do w:tick(key) end
     check(w:draw().controls.action_search_result_1==nil,'synonym respects hidden destination tabs')
 end
+for _,case in ipairs({{'pt','opacidade','background','appearance_opacity_value'},
+    {'es','idioma','language','language_es'},{'en','collective actions','collective','collective_future_off'}}) do
+    local w,state=search(case[1],case[2])
+    check(state.controls.action_search_result_1,'find '..case[2])
+    w:tick('enter');w:draw()
+    check(w:draw().controls[case[4]],'reveal '..case[3])
+    check(not w.api.OSP.SettingsSections.expanded(case[3]),'search leaves saved preference unchanged')
+    w:clickControl('settings_section_'..case[3])
+    check(not w:draw().controls[case[4]],'temporary expansion can be closed')
+    check(#w.sent==0,'opening a section cannot change gameplay')
+end
+do
+    local w=world(1024,768,{['savegame.mod.osp.language']='en'})
+    w.api.IsPlayerHost=function() return false end
+    w:tick('p');w:clickControl('action_search_open')
+    for key in ('collective'):gmatch('.') do w:tick(key) end
+    check(not w:draw().controls.action_search_result_1,'host-only options stay out of delegated search')
+end
 print('PASS localized action search synonyms: '..checks..' assertions')

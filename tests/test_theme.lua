@@ -128,7 +128,8 @@ print('PASS palette persistence, validation and RGB editor: '..count..' assertio
 
 -- Main Appearance groups retain the palette editor and expose only visual controls.
 local appearanceClick=nil
-local appearanceApi={label=function() end,image=function(x,y,path) imagePaths[#imagePaths+1]=path end,rect=function() end,
+local summaries,swatches={},0
+local appearanceApi={label=function(_,_,text) summaries[text]=true end,image=function(x,y,path) imagePaths[#imagePaths+1]=path end,rect=function(_,_,w,h) if w==12 and h==14 then swatches=swatches+1 end end,
     mouse=function() return 0,0 end,visible=function() return true end,pressed=function() return false end,
     down=function() return false end,consume=function() end,
     button=function(id,x,y,w,h,value,kind)
@@ -146,11 +147,14 @@ for _,id in ipairs({'palette','background'}) do
     Sections.setExpanded(id,false)
 end
 imagePaths={};local height=t.drawAppearance(appearanceApi,0,0,600)
-check(height>0 and #imagePaths==2,'Appearance draws a visible arrow per section')
+check(height>0 and #imagePaths==3,'Appearance draws a visible arrow per section')
 check(not Sections.expanded('palette') and not Sections.expanded('background'),'Appearance groups default collapsed')
 appearanceClick='settings_section_palette';t.drawAppearance(appearanceApi,0,0,600)
 check(Sections.expanded('palette'),'palette group opens')
-appearanceClick='palette_graphite';t.drawAppearance(appearanceApi,0,0,600)
+check(summaries[t.backgroundOpacity()..'%'],'collapsed background displays the current opacity')
+swatches=0
+appearanceClick='palette_graphite';t.drawAppearance(appearanceApi,0,0,744)
+check(swatches==#t.presets*3,'each wide preset previews background, text and accent')
 check(t.mode()=='graphite','preset selection is available in Appearance')
 appearanceClick='settings_section_background';t.drawAppearance(appearanceApi,0,0,600)
 appearanceClick='opacity_number';t.drawAppearance(appearanceApi,0,0,600)
