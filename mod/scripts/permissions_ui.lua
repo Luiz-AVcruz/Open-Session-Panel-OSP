@@ -72,10 +72,13 @@ function UI.key()
     local key=string.lower(InputLastPressedKey() or "")
     if key=="" or key=="lmb" or key=="rmb" or key=="mmb" then return end
     if key=="esc" or key=="return" or key=="enter" then capturingName=false
-    elseif key=="backspace" then draft.name=draft.name:sub(1,-2)
+    elseif key=="backspace" then draft.name=OSP.SearchInput.removeLastCharacter(draft.name)
     else
         if key=="space" then key=" " end
-        if #key==1 and key:match("^[ -~]$") and #draft.name<40 then draft.name=draft.name..key end
+        if OSP.SearchInput.latinCharacter(key) then
+            local nextName=OSP.SearchInput.compose(draft.name..key)
+            if not nextName:find("[\204\205]") and OSP.SearchInput.countCharacters(nextName)<=40 then draft.name=nextName end
+        end
     end
     InputClear()
 end

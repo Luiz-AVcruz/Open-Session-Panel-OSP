@@ -21,6 +21,27 @@ local function reset(w,r,actor) return w.command(actor or 11,'role_reset',0,{id=
 local function create(w,name,permissions)
     local ok,code,d=save(w,'',name,0,permissions);eq(ok,true,code);return d.template
 end
+-- Accents survive saving and reloading, including the 40-letter limit.
+do
+    local w,make=fresh();local P=w.api.OSP.Permissions
+    check(P.validName('Árvore'), 'Portuguese accents are valid')
+    check(P.validName('Niño'), 'Spanish accents are valid')
+    check(not P.validName(string.char(204,129)), 'reject standalone accent')
+    local full=create(w,string.rep('á',40),{})
+    check(not P.validName(string.rep('á',41)), 'name limit counts Unicode characters')
+    for _,name in ipairs({'A'..string.char(128),'A'..string.char(195,169,128),string.char(195)}) do
+        check(not P.validName(name), 'malformed UTF-8 is rejected')
+    end
+    local first=create(w,'Árvore',{})
+    local ok,code=save(w,'','árVore',0,{})
+    eq(ok,false);eq(code,'role_name_taken','duplicate comparison ignores case')
+    ok,code=save(w,'','Arvore',0,{})
+    eq(ok,true,code)
+    local reloaded=make({identities=w.identities})
+    eq(role(reloaded,first.id).name,'Árvore')
+    eq(role(reloaded,full.id).name,string.rep('á',40))
+end
+
 -- Presets are editable under stable IDs; reset revisions never move backwards.
 do
     local w,make=fresh();local P=w.api.OSP.Permissions
