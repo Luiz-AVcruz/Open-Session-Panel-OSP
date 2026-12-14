@@ -210,11 +210,22 @@ function OSP.installClient()
             and GetPlayerHealth(me)>0 and GetPlayerVehicle(me)==0 and GetPlayerScreen(me)==0
     end
     local function setStatus(s,seconds) status=s;statusUntil=GetTime()+(seconds or 5) end
-    local function checkConfirmationTarget()
-        if confirm and confirm.target~=0 and not sameTargetContext(confirm.target,confirm.targetContext) then
-            confirm=nil;setStatus(T("result_unavailable"));lmbPressed=false;clickConsumed=true;InputClear();return false
+    local function roleExists(id,version)
+        for _,role in ipairs(state() and state().templates or OSP.Permissions.list({})) do
+            if role.id==id then return version==nil or version==role.version end
         end
-        return true
+        return false
+    end
+    local function checkConfirmationTarget()
+        if not confirm then return true end
+        local reason
+        if confirm.action=="roles_assign_many" and not roleExists(confirm.arg.role,confirm.arg.roleVersion) then
+            reason="assignment_changed"
+        elseif confirm.target~=0 and not sameTargetContext(confirm.target,confirm.targetContext) then
+            reason="result_unavailable"
+        end
+        if not reason then return true end
+        confirm=nil;setStatus(T(reason));lmbPressed=false;clickConsumed=true;InputClear();return false
     end
     local function shortcutMessage(action,message,seconds)
         shortcutNotice=T(action=="god" and "god_short" or action).." · "..message
@@ -393,7 +404,9 @@ function OSP.installClient()
         end
         local textColor=controlDisabled and C.disabled or (kind=="danger" and C.danger or C.text)
         if kind=="recovery" then textColor={1,1,1,1} end
-        label(x+10,y+(h-17)/2,value,17,textColor,w-20)
+        local compact=id:match("^tab_") and w<140
+        local inset,size=compact and 5 or 10,compact and 14 or 17
+        label(x+inset,y+(h-size)/2,value,size,textColor,w-2*inset)
         local x0,y0,x1,y1=x,y,x+w,y+h
         if clip then x0=math.max(x0,clip.x);y0=math.max(y0,clip.y);x1=math.min(x1,clip.x+clip.w);y1=math.min(y1,clip.y+clip.h) end
         controls[id]={x=drawOx+x0,y=drawOy+y0,w=math.max(0,x1-x0),h=math.max(0,y1-y0),disabled=controlDisabled}
@@ -536,10 +549,6 @@ function OSP.installClient()
         return result
     end
     local function currentRoleId(p) return p and (p.role or (p.admin and "admin" or "guest")) end
-    local function roleExists(id)
-        for _,role in ipairs(state() and state().templates or OSP.Permissions.list({})) do if role.id==id then return true end end
-        return false
-    end
     collectiveRequestEligible=function(arg)
         local C=OSP.Collective;local s=state();local own=findPlayer(me)
         if type(arg)~="table" or not s or arg.host~=s.profileHost or not own or arg.actorJoin~=own.profileChallenge
@@ -560,7 +569,7 @@ function OSP.installClient()
     roleBatchRequestEligible=function(arg)
         local C=OSP.Collective;local s=state();local own=findPlayer(me)
         if type(arg)~="table" or not s or arg.host~=s.profileHost or not own or arg.actorJoin~=own.profileChallenge
-            or type(arg.role)~="string" or not roleExists(arg.role) or type(arg.targets)~="table" then return false end
+            or type(arg.role)~="string" or not roleExists(arg.role,arg.roleVersion) or type(arg.targets)~="table" then return false end
         if C and C.validAssignment and not C.validAssignment(arg) then return false end
         local seen,count={},0
         for _,target in ipairs(arg.targets) do
@@ -783,6 +792,13 @@ function OSP.installClient()
             for i=#buttons,1,-1 do if buttons[i][2]=="goto" or buttons[i][2]=="bring" then table.remove(buttons,i) end end
         end
         local by=top+65
+        local automatic=OSP.PermissionUI.effectSummary(T,p.automatic)
+        if automatic then
+            UiPush();UiTranslate(ax,by);UiAlign("left top");UiFont("regular.ttf",14)
+            UiTextDisableWildcards(true);UiWordWrap(aw);rgb(C.accent)
+            local _,height=UiText(T("role_effect_list",automatic));UiPop()
+            by=by+height+8
+        end
         for i,item in ipairs(buttons) do
             local x=ax+((i-1)%cols)*(bw+gap);local y=by+math.floor((i-1)/cols)*43
             local verb=item[2];local cap=T(verb=="god" and "god_short" or item[1])
@@ -890,6 +906,9 @@ function OSP.installClient()
                         elseif id=="player_role_manage" then text=T("tip_admin")
                         elseif id=="reset_player" then text=T("tip_reset") end
                     end
+                    if not r.disabled and p.automatic and p.automatic[action] then
+                        text=T("role_effect_tip",roleLabel(p))..(text and " "..text or "")
+                    end
                     if text then candidate={id=id,r=r};break end
                 end
             end
@@ -970,12 +989,12 @@ function OSP.installClient()
             ask=ask,command=command,resetScroll=function() scroll=0 end,
             players=function() return list end,
             profileHost=function() return state() and state().profileHost end,
-            groupAssignment=function(role,targets)
+            groupAssignment=function(role,targets,version)
                 local s=state();local own=findPlayer(me)
                 if not s or not own then return nil end
                 local captured={}
                 for _,target in ipairs(targets or {}) do captured[#captured+1]={id=target.id,join=target.join} end
-                return {host=s.profileHost,actorJoin=own.profileChallenge,role=role,targets=captured}
+                return {host=s.profileHost,actorJoin=own.profileChallenge,role=role,roleVersion=version,targets=captured}
             end,
         }
     end
@@ -1054,7 +1073,9 @@ function OSP.installClient()
         local resetRight=canRestart and w-restartW-8 or w
         local resetW=math.min(270,resetRight-78)
         label(0,y+9,T("session_map"),17,C.text,resetRight-resetW-8,true)
-        if button("reset_rules",resetRight-resetW,y,resetW,34,T("reset_rules"),"outlined",false) then command("reset_rules",0) end
+        if button("reset_rules",resetRight-resetW,y,resetW,34,T("reset_rules"),"outlined",false) then
+            ask("reset_rules",0,nil,T("confirm_reset_rules"))
+        end
         if canRestart and button("restart",w-restartW,y,restartW,34,T("restart"),"danger",false) then ask("restart",0,nil,T("confirm_restart")) end
         y=y+46
         if solo() then return y end
@@ -1374,7 +1395,7 @@ function OSP.installClient()
     end
     local function drawActivity()
         local w=layout.contentW;local s=state();local log=s and s.log or {}
-        label(0,0,T("activity_title"),25,C.text,w-170,true)
+        label(0,0,T("activity_title"),25,C.text,w,true)
         rect(0,40,w,1,C.line)
         local gap=8;local orderW,clearW=154,156
         local searchW=w-orderW-clearW-2*gap
@@ -1848,7 +1869,7 @@ function OSP.installClient()
         local list=preview and roster()
         local rows=preview and math.min(4,#list) or 0
         local extra=rows>0 and 36+rows*22 or 0
-        local w=math.min(layout.w-32,540);local h=math.min(layout.h-32,232+extra);local x=(layout.w-w)/2;local y=(layout.h-h)/2
+        local w=math.min(layout.w-32,540);local h=math.min(layout.h-32,(confirm.action=="roles_assign_many" and 290 or 232)+extra);local x=(layout.w-w)/2;local y=(layout.h-h)/2
         rect(0,0,layout.w,layout.h,{0,0,0,.65});rect(x,y,w,h,C.side);rect(x,y,w,3,C.accent)
         label(x+20,y+18,T("confirmation"),20,C.text,w-40,true)
         UiPush();UiTranslate(x+20,y+55);UiAlign("left top");UiFont("regular.ttf",17)
@@ -2163,6 +2184,7 @@ function OSP.installClient()
         if not pending or id~=pending then return end
         local names={ok="result_ok",partial="result_partial",denied="result_denied",invalid="result_invalid",protected="result_protected",unavailable="result_unavailable",error="result_error",rate_limited="result_rate_limited",state_changed="shortcut_state_changed",conflict="role_conflict",template_limit="role_limit",role_name_taken="role_name_taken",tool_rules_changed="tool_rules_changed"}
         local msg=T(names[code] or "result_error")
+        if lastAction=="roles_assign_many" and code=="conflict" then msg=T("assignment_changed") end
         local defaultSaved=ok and lastAction=="players_group" and details and details.defaultsSaved==true
         if defaultSaved then
             if code=="partial" then msg=msg.."  "..T("group_default_saved") else msg=T("group_default_saved") end

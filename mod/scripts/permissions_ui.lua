@@ -381,19 +381,24 @@ local function drawPermissionGroups(api,T,role,width,editing,pending,top)
     return y-startY
 end
 
+function UI.effectSummary(T,effects)
+    if not effects then return end
+    local active={}
+    for _,id in ipairs(roleEffects) do
+        if effects[id] then
+            local suffix=id=="speed" and string.format(" %.3g×",effects.speed) or ""
+            active[#active+1]=T("permission_"..id)..suffix
+        end
+    end
+    if #active>0 then return table.concat(active,", ") end
+end
 local function drawRoleEffects(api,T,role,width,y,editing)
     local effects=role.effects or {}
     api.label(0,y,T("role_effects_title"),17,width)
     y=y+25
     if not editing then
-        local active={}
-        for _,id in ipairs(roleEffects) do
-            if effects[id] then
-                local suffix=id=="speed" and string.format(" %.3g×",effects.speed) or ""
-                active[#active+1]=T("permission_"..id)..suffix
-            end
-        end
-        return y+api.paragraph(0,y,#active>0 and table.concat(active,", ") or T("role_effect_none"),14,width)+8
+        local summary=UI.effectSummary(T,effects)
+        return y+api.paragraph(0,y,summary or T("role_effect_none"),14,width)+8
     end
     y=y+api.paragraph(0,y,T("role_effects_help"),13,width)+10
     local pending=isPending(api)
@@ -534,7 +539,10 @@ local function drawAssignmentApply(api,T,role,targets,arg,x,y,width)
     local ready=not isPending(api) and #targets>0 and arg and can(api,"roles_assign_many",0,arg)
     if api.button("permission_view_batch_apply",x,y,math.min(180,width),36,T("role_apply"),ready and "active" or "outlined",not ready) then
         search.blur();capturingName=false
-        api.ask("roles_assign_many",0,OSP.copy(arg),T("confirm_role_batch",P.name(role),#targets))
+        local message=T(#targets==1 and "confirm_role_one" or "confirm_role_batch",P.name(role),#targets)
+        local summary=UI.effectSummary(T,role.effects)
+        if summary then message=message.."\n"..T("role_effect_list",summary) end
+        api.ask("roles_assign_many",0,OSP.copy(arg),message)
     end
 end
 
@@ -576,7 +584,7 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     if #players==0 then
         api.paragraph(16,y+49,T("role_targets_none"),14,listWidth-32)
     else
-        api.label(listWidth-146,y+17,T("role_batch_selected",selectionCount()),13,130,true)
+        api.label(listWidth-166,y+17,T("role_batch_selected",selectionCount()),13,150,true)
         local eligibleCount=0
         for _,p in ipairs(players) do if eligible(p) then eligibleCount=eligibleCount+1 end end
         if api.button("permission_view_mark_all",16,y+42,140,32,T("role_targets_mark_all"),"outlined",waiting or eligibleCount==0) then
@@ -613,7 +621,7 @@ local function drawUnifiedAssignment(api,T,roles,player,width,y,options)
     local targets=eligibleBatchTargets(api,all,role,namespace)
     local rpcTargets={}
     for _,p in ipairs(targets) do rpcTargets[#rpcTargets+1]={id=p.id,join=p.join} end
-    local arg=type(api.groupAssignment)=="function" and api.groupAssignment(role.id,rpcTargets) or nil
+    local arg=type(api.groupAssignment)=="function" and api.groupAssignment(role.id,rpcTargets,role.version) or nil
     local hint=#targets>0 and T("role_targets_eligible",#targets)
         or selectionCount()>0 and T("role_targets_unchanged") or T("role_targets_hint")
     api.label(roleX+16,roleY+92,hint,13,roleWidth-32,true)

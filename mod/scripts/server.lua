@@ -172,6 +172,10 @@ function OSP.installServer()
                 local permissions=e.profile and role.permissions or {}
                 local toolRole=role
                 if host then toolRole=false end
+                local automatic={}
+                for key in pairs(e.roleBase or {}) do
+                    if role.effects and role.effects[key]==e[key] then automatic[key]=e[key] end
+                end
                 local toolStates={}
                 for id in pairs(known) do
                     local want,source,locked=roleToolState(p,id,toolRole)
@@ -185,7 +189,7 @@ function OSP.installServer()
                     strengthThrow=e.strengthThrow,strengthThrowSpeed=e.strengthThrowSpeed,
                     strengthHolding=strengthController:heldBody(p)~=0,
                     ammo=e.ammo,ammoRestore=e.ammoRestore,toolStates=toolStates,toolRules=OSP.copy(e.toolRules),toolGrants=OSP.copy(e.toolGrants),toolConflicts=OSP.copy(e.toolConflicts),
-                    freeze=e.freeze,speed=e.speed,role=role.id,permissions=OSP.copy(permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
+                    freeze=e.freeze,speed=e.speed,automatic=automatic,role=role.id,permissions=OSP.copy(permissions),profileReady=e.profile~=nil,profileChallenge=e.challenge}
             end
         end
         shared.osp=view
@@ -1146,6 +1150,7 @@ function OSP.installServer()
     local function prepareCollective(actor,arg,assignment)
         if arg.host~=profileHost or arg.actorJoin~=players[actor].challenge then return nil,"unavailable" end
         if (assignment or arg.scope=="role") and not storedRole(arg.role) then return nil,"unavailable" end
+        if assignment and arg.roleVersion~=nil and storedRole(arg.role).version~=arg.roleVersion then return nil,"conflict" end
         local action=assignment and "role_assign" or arg.action
         local value=assignment and {id=arg.role} or arg.value
         local def=actions[action]
