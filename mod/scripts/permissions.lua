@@ -112,8 +112,10 @@ function P.roleToolImpact(policies,id)
     return count,exclusive
 end
 function P.validName(name)
-    return type(name)=="string" and #name>=1 and #name<=40 and name:find("%S")~=nil
-        and not name:find("[^ -~]") and name==name:match("^%s*(.-)%s*$")
+    if type(name)~="string" or #name==0 or #name>80 or name:sub(1,1)==" " or name:sub(-1)==" " then return false end
+    -- Only printable ASCII and the composed Latin letters accepted by the editor.
+    local plain=name:gsub("\195[\128-\191]",OSP.SearchInput.replacements)
+    return #plain<=40 and not plain:find("[^ -~]")
 end
 
 -- Scope values are ordered: blocked < self < any. Missing new grants stay off.

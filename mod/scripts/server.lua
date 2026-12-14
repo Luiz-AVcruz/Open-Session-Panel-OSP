@@ -679,7 +679,7 @@ function OSP.installServer()
                 for _,lang in pairs(OSP.languages) do
                     local name=candidate.name or lang[candidate.nameKey]
                     local other=role.name or lang[role.nameKey]
-                    if name and other and name:lower()==other:lower() then return true end
+                    if name and other and OSP.SearchInput.lower(name)==OSP.SearchInput.lower(other) then return true end
                 end
             end
         end

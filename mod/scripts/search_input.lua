@@ -4,11 +4,31 @@
 OSP.SearchInput = {}
 
 OSP.SearchInput.replacements={}
+local lowercase,combined={},{}
+-- Each pair is an uppercase and lowercase UTF-8 letter for the same accent.
 for _,group in ipairs({
-    {"[ÁÀÂÃÄáàâãä]","a"},{"[ÉÈÊËéèêë]","e"},{"[ÍÌÎÏíìîï]","i"},
-    {"[ÓÒÔÕÖóòôõö]","o"},{"[ÚÙÛÜúùûü]","u"},{"[Çç]","c"},{"Ññ","n"},
+    {"a","ÁáÀàÂâÃãÄä",{1,0,2,3,8}},{"e","ÉéÈèÊêËë",{1,0,2,8}},
+    {"i","ÍíÌìÎîÏï",{1,0,2,8}},{"o","ÓóÒòÔôÕõÖö",{1,0,2,3,8}},
+    {"u","ÚúÙùÛûÜü",{1,0,2,8}},{"c","Çç",{39}},{"n","Ññ",{3}},
 }) do
-    for char in group[1]:gmatch('[\194-\244][\128-\191]+') do OSP.SearchInput.replacements[char]=group[2] end
+    for i,offset in ipairs(group[3]) do
+        local pos=(i-1)*4+1
+        local upper,lower=group[2]:sub(pos,pos+1),group[2]:sub(pos+2,pos+3)
+        OSP.SearchInput.replacements[upper]=group[1]
+        OSP.SearchInput.replacements[lower]=group[1]
+        lowercase[upper]=lower
+        local mark=string.char(204,128+offset)
+        combined[group[1]..mark]=lower
+        combined[group[1]:upper()..mark]=upper
+    end
+end
+
+function OSP.SearchInput.compose(value)
+    return (value:gsub("[A-Za-z]\204[\128-\191]",combined))
+end
+
+function OSP.SearchInput.lower(value)
+    return (value:lower():gsub("\195[\128-\191]",lowercase))
 end
 
 function OSP.SearchInput.fold(value)
