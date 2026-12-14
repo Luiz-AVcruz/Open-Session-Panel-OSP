@@ -171,7 +171,7 @@ OSP.languages.es = {
 	blocked_by_host="Bloqueada por el anfitrión", tool_exception_enabled="Permitida por excepción", tool_exception_paused="Excepción en pausa",
 	policy_default="Valor predeterminado del juego", policy_enabled="Siempre activada", policy_disabled="Bloqueada de forma predeterminada",
 	reset_short="Restablecer", counts_short="Aplicadas: %d   Omitidas: %d",
-	activity_search="Buscar actividad",
+	activity_search="Buscar actividad", activity_partial="Parcial",
 	activity_action_filter="Tipo de acción", activity_player_filter="Jugador", activity_order_newest="Más recientes", activity_order_oldest="Más antiguas",
 	activity_clear="Borrar filtros", activity_all_actions="Todas las acciones", activity_all_players="Todos los jugadores",
 	activity_entries_count="%d de %d registros", activity_no_history="Aún no se ha registrado ninguna actividad.",

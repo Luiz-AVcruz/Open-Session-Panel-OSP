@@ -34,7 +34,7 @@ A.actionOrder = {
 
 function A.resultKey(result)
     if result == "ok" then return "done" end
-    if result == "partial" then return "result_partial" end
+    if result == "partial" then return "activity_partial" end
     return "error_short"
 end
 
@@ -59,7 +59,7 @@ function A.detailText(e, s, T, toolName, clip)
             local scope = T("group_scope_" .. tostring(a.scope or "all"))
             detail = T("group_activity", action) .. " · " .. scope
             if a.role then detail = detail .. " · " .. A.namedRole(s and s.templates, a.role) end
-            if type(a.enabled) == "boolean" then detail = detail .. " · " .. T(a.enabled and "group_state_on" or "group_state_off") end
+            if a.action~="heal" and a.action~="bring" and type(a.enabled) == "boolean" then detail = detail .. " · " .. T(a.enabled and "group_state_on" or "group_state_off") end
         elseif e.action == "roles_assign_many" then
             detail = T("role_batch_activity", A.namedRole(s and s.templates, a.role or "?"))
         elseif a.key then
@@ -234,6 +234,7 @@ function A.filtered(log, state, s, T, toolName, clip)
             if query~="" then
                 local idText=T("activity_id",sequence)
                 local searchable = table.concat({actor, target, detail, outcome, counts, idText, sequence, tostring(e.action or "")}, " ")
+                if e.result=="partial" then searchable=searchable.." "..T("result_partial") end
                 matches=state.search.matches(searchable,"",query)
             end
             if matches then

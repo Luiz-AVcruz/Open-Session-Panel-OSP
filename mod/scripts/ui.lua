@@ -1389,36 +1389,39 @@ function OSP.installClient()
     local function drawActivity()
         local w=layout.contentW;local s=state();local log=s and s.log or {}
         title(T("activity_title"))
-        local gap=8;local orderW,clearW=154,156
-        local searchW=w-orderW-clearW-2*gap
+        local gap,clearW=8,164
+        local compact=w<640
+        local orderW=compact and w-clearW-gap or 164
+        local searchW=compact and w or w-orderW-clearW-gap*2
         local y=50
         local searchCaption=search.activity.search.query~="" and search.activity.search.query or T("activity_search")
-        if button("activity_search",0,y,searchW,34,searchCaption..(search.activity.search.focused and "_" or ""),
+        if button("activity_search",0,y,searchW,36,searchCaption..(search.activity.search.focused and "_" or ""),
             search.activity.search.focused and "active" or "outlined",false) then
             search.activity.search.focused=true;typing=false;capturing=false;OSP.NumberInput.cancel();OSP.PermissionUI.cancelInput()
         end
+        if compact then y=y+44 end
         local orderText=T(search.activity.order=="desc" and "activity_order_newest" or "activity_order_oldest")
-        if button("activity_order",searchW+gap,y,orderW,34,orderText,"plain",false) then
+        if button("activity_order",w-clearW-gap-orderW,y,orderW,36,orderText,"plain",false) then
             search.activity.toggleOrder();pages.activity=1;scroll=0
         end
-        if button("activity_clear",w-clearW,y,clearW,34,T("activity_clear"),"plain",search.activity.isDefault()) then
+        if button("activity_clear",w-clearW,y,clearW,36,T("activity_clear"),"plain",search.activity.isDefault()) then
             search.activity.reset();pages.activity=1;scroll=0
         end
 
         local actionItems=OSP.Activity.actionOptions(log,search.activity.action,T)
         local playerItems=OSP.Activity.playerOptions(log,search.activity.player,T)
-        y=y+42
+        y=y+44
         local fieldW=(w-gap)/2
         label(0,y,T("activity_action_filter"),13,C.muted,fieldW)
         label(fieldW+gap,y,T("activity_player_filter"),13,C.muted,fieldW)
-        dropdownField("activity_action_filter",0,y+16,fieldW,34,actionItems,search.activity.action,false,function(id)
+        dropdownField("activity_action_filter",0,y+16,fieldW,36,actionItems,search.activity.action,false,function(id)
             if search.activity.setAction(id) then pages.activity=1;scroll=0 end
         end,false)
-        dropdownField("activity_player_filter",fieldW+gap,y+16,fieldW,34,playerItems,
+        dropdownField("activity_player_filter",fieldW+gap,y+16,fieldW,36,playerItems,
             search.activity.player and OSP.Activity.playerOptionId(search.activity.player) or "all",false,function(id)
                 if search.activity.setPlayer(id=="all" and nil or OSP.Activity.playerFromOptionId(id)) then pages.activity=1;scroll=0 end
             end,false)
-        y=y+58
+        y=y+60
         local rows=OSP.Activity.filtered(log,search.activity,s,T,toolName,utf8clip)
         UiPush();UiTranslate(w,9);UiAlign("right top");UiFont("regular.ttf",14)
         UiTextDisableWildcards(true);rgb(C.muted);UiText(T("activity_entries_count",#rows,#log));UiPop()
@@ -1426,24 +1429,27 @@ function OSP.installClient()
             label(0,y+4,T(#log==0 and "activity_no_history" or "activity_no_matches"),17,C.muted,w)
             return y+40
         end
-        local per=math.min(9,math.max(1,math.floor((layout.contentH-y-44)/48)))
+        local rowH=64
+        local per=math.min(9,math.max(3,math.floor((layout.contentH-y-44)/rowH)))
         pages.activity=math.max(1,math.min(math.max(1,math.ceil(#rows/per)),pages.activity))
         local pageIndex=pages.activity
         for i=1,per do
             local row=rows[(pageIndex-1)*per+i]
             if row then
-                local actor=math.min(140,w*.21);local result=math.min(105,w*.16);local target=math.min(125,w*.18)
-                local actionW=math.max(100,w-actor-result-target-24)
-                local entry=row.entry;local ry=y+(i-1)*48
-                label(0,ry+7,row.actor,16,C.text,actor)
-                label(actor+8,ry+7,row.detail,16,C.text,actionW)
-                label(actor+actionW+16,ry+7,row.target,15,C.muted,target)
-                label(w-result,ry+7,row.outcome,15,entry.result=="ok" and C.success or entry.result=="partial" and C.accent or C.danger,result)
-                label(0,ry+28,T("activity_id",row.sequence).." · "..row.counts,13,C.muted,w)
-                rect(0,ry+46,w,1,C.line)
+                local entry=row.entry;local ry=y+(i-1)*rowH
+                label(0,ry+4,row.actor,16,C.text,w-150)
+                label(w-140,ry+4,row.outcome,15,entry.result=="ok" and C.success or entry.result=="partial" and C.accent or C.danger,140)
+                label(0,ry+23,row.detail,15,C.text,w)
+                UiPush();UiTranslate(w,ry+47);UiAlign("right top");UiFont("regular.ttf",12)
+                local counts=T("activity_id",row.sequence).." · "..row.counts
+                local countWidth=UiGetTextSize(counts)
+                UiTextDisableWildcards(true);rgb(C.muted);UiText(counts);UiPop()
+                label(0,ry+44,row.target,14,C.muted,math.max(1,w-countWidth-12))
+                rect(0,ry+rowH-1,w,1,C.line)
             end
         end
-        page("activity",#rows,per,0,y+per*48+6);return y+per*48+48
+        if #rows<=per then return y+#rows*rowH end
+        page("activity",#rows,per,0,y+per*rowH+6);return y+per*rowH+44
     end
     local function drawSettings()
         local w=layout.contentW;title(T("settings"),T("settings_subtitle"))

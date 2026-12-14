@@ -38,6 +38,8 @@ local function clip(value,n) return value end
 local state=A.new()
 local rows=A.filtered(logs,state,context,T,toolName,clip)
 eq(rows[1].entry.action,'tool','equal sequences keep source order')
+eq(rows[1].outcome,T('activity_partial'),'short status in the history')
+check(not rows[3].detail:find(' · '..T('group_state_on'),1,true),'one-time healing has no toggle state')
 eq(rows[2].entry.action,'rule','equal sequence second entry stays second')
 eq(rows[4].entry.actor,'Niña','missing sequence falls back to its original position')
 state.toggleOrder();rows=A.filtered(logs,state,context,T,toolName,clip)
@@ -184,18 +186,37 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
         ui.reg['savegame.mod.osp_beta.language']=language
         local st=ui:draw();local c=st.controls
         local lookup={};for _,paint in ipairs(ui.paints) do if paint.kind=='text' then lookup[paint.text]=lookup[paint.text] or paint end end
-        check(c.activity_search.y==c.activity_order.y and c.activity_order.y==c.activity_clear.y,'search and actions share the first row')
-        check(c.activity_search.x+c.activity_search.w<c.activity_order.x and c.activity_order.x+c.activity_order.w<c.activity_clear.x,'first-row controls do not overlap')
-        check(c.activity_action_filter.y==c.activity_player_filter.y and c.activity_action_filter.y>c.activity_search.y,'selectors share the second row')
+        eq(c.activity_order.y,c.activity_clear.y,'ordering and clear stay together')
+        if st.layout.contentW<640 then
+            eq(c.activity_search.w,st.layout.contentW,'compact search uses the full width')
+            check(math.abs(c.activity_order.y-c.activity_search.y-44)<.01,'compact actions move below search')
+        else
+            eq(c.activity_search.y,c.activity_order.y,'wide search shares a row with actions')
+            check(c.activity_search.x+c.activity_search.w<c.activity_order.x,'search stays clear of ordering')
+        end
+        eq(c.activity_search.h,36,'search follows the standard control height')
+        eq(c.activity_order.h,36,'ordering follows the standard control height')
+        eq(c.activity_clear.h,36,'clear follows the standard control height')
+        eq(c.activity_clear.x-(c.activity_order.x+c.activity_order.w),8,'ordering and clear keep an 8px gap')
+        check(c.activity_action_filter.y==c.activity_player_filter.y and c.activity_action_filter.y>c.activity_order.y,'selectors share a row below the actions')
         check(c.activity_action_filter.x+c.activity_action_filter.w<c.activity_player_filter.x,'selectors do not overlap')
+        eq(c.activity_action_filter.h,36,'action filter follows the standard control height')
+        eq(c.activity_player_filter.h,36,'player filter follows the standard control height')
+        eq(c.activity_player_filter.x-(c.activity_action_filter.x+c.activity_action_filter.w),8,'filters keep an 8px gap')
         check(c.activity_clear.disabled,'clear is disabled at default filters')
         for _,key in ipairs({'activity_search','activity_order_newest','activity_clear','activity_action_filter','activity_player_filter'}) do
             check(lookup[env.OSP.L(key)],'complete Activity caption in '..language..': '..key)
         end
         local total=lookup[env.OSP.L('activity_entries_count',#logs,#logs)]
+        check(lookup[env.OSP.L('activity_partial')],'partial status is not truncated')
         local first=lookup.Host
         check(total and total.y<c.activity_search.y,'result count appears in the header')
-        check(first and first.y-st.layout.oy-st.layout.contentY<165,'first history row appears immediately below the filters')
+        check(first and first.y-st.layout.oy-st.layout.contentY<220,'first history row appears immediately below the filters')
+        local detailBelow=false
+        for _,paint in ipairs(ui.paints) do
+            if paint.kind=='text' and first and paint.y>first.y+10 and paint.y<first.y+30 then detailBelow=true end
+        end
+        check(detailBelow,'record details appear on their own line below the author')
     end
 end
 
