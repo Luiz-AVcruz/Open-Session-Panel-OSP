@@ -16,7 +16,7 @@ local function world(width,height,previousRegistry)
     -- Older scenarios explicitly exercise expanded Settings; use an empty
     -- supplied registry below to test the actual first-run defaults.
     if not previousRegistry then
-        for _,id in ipairs({"language","shortcut","view_mode","behavior","navigation","effects_on_load","palette","background"}) do w.reg["savegame.mod.osp.settings.collapsed."..id]="0" end
+        for _,id in ipairs({"language","shortcut","view_mode","behavior","navigation","effects_on_load","palette","background","access"}) do w.reg["savegame.mod.osp.settings.collapsed."..id]="0" end
     end
     env.GetString=function(k) return w.reg[k] or '' end
     env.SetString=function(k,v) w.reg[k]=v end
@@ -1537,7 +1537,7 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     w:clickControl("rebind");check(e.OSP.Shortcuts.capture=="menu","capture starts")
     w:clickControl("settings_section_shortcut");check(not e.OSP.Shortcuts.capture,"collapse cancels capture")
     eq(w.reg["savegame.mod.osp.menu_key"],"p","collapse does not change binding")
-    for _,id in ipairs({"view_mode","behavior","navigation","effects_on_load"}) do w:clickControl("settings_section_"..id) end
+    for _,id in ipairs({"access","view_mode","behavior","navigation","effects_on_load"}) do w:clickControl("settings_section_"..id) end
     w:clickControl("tab_appearance")
     for _,id in ipairs({"palette","background"}) do w:clickControl("settings_section_"..id) end
     for _,id in ipairs(sections.ids) do check(not sections.expanded(id),"all sections collapsed") end
@@ -1572,8 +1572,8 @@ do
     w:tick("p");w:clickControl("tab_settings");local st=w:draw()
     for _,id in ipairs(e.OSP.SettingsSections.ids) do check(not e.OSP.SettingsSections.expanded(id),"first-run collapsed") end
     check(not st.controls.language_en and not st.controls.language_pt and not st.controls.language_es and not st.controls.palette_classic,"first-run bodies hidden")
-    eq(#w.images,7,"one graphical icon per visible Settings heading")
-    for _,id in ipairs({"language","shortcut","view_mode","behavior","navigation","effects_on_load"}) do
+    eq(#w.images,8,"one graphical icon per visible Settings heading")
+    for _,id in ipairs({"language","shortcut","access","view_mode","behavior","navigation","effects_on_load"}) do
         local found=false;for _,value in ipairs(w.texts) do if value==e.OSP.L("settings_help_"..id) then found=true end end
         check(found,"description visible while collapsed: "..id)
     end

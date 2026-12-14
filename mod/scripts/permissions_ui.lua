@@ -304,6 +304,20 @@ local function drawScopeRow(api,T,spec,value,width,y,editing,pending)
     return 34
 end
 
+function UI.drawAccess(api,T,permissions,width,y)
+    for _,category in ipairs(P.categories) do
+        api.label(0,y,T("permission_category_"..category.id),17,width)
+        y=y+26
+        for _,spec in ipairs(P.spec) do
+            if spec.category==category.id then
+                y=y+drawScopeRow(api,T,spec,permissions[spec.id] or 0,width,y,false,false)
+            end
+        end
+        y=y+12
+    end
+    return y
+end
+
 local function matchingGroups(T)
     local groups={}
     for _,category in ipairs(P.categories or {}) do
