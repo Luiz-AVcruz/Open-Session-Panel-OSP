@@ -1068,7 +1068,24 @@ function OSP.installClient()
         end
         y=y+28
         local sendW=116;local messageW=w-sendW-8
-        if button("announcement_field",0,y,messageW,34,draft~="" and draft..(typing and "_" or "") or T("type_announcement"),typing and "active" or "outlined",false) then typing=true;capturing=false;InputClear() end
+        local preview=draft
+        if typing then
+            preview=draft.."_"
+            UiPush();UiFont("regular.ttf",17)
+            if UiGetTextSize(preview)>messageW-20 then
+                local first=#preview
+                for i=#preview-1,1,-1 do
+                    local byte=preview:byte(i)
+                    if byte<128 or byte>=192 then
+                        if UiGetTextSize("…"..preview:sub(i))>messageW-20 then break end
+                        first=i
+                    end
+                end
+                preview="…"..preview:sub(first)
+            end
+            UiPop()
+        end
+        if button("announcement_field",0,y,messageW,34,preview~="" and preview or T("type_announcement"),typing and "active" or "outlined",false) then typing=true;capturing=false;InputClear() end
         if button("announcement_send",messageW+8,y,sendW,34,T("send_short"),draft~="" and "active" or "outlined",false) then
             if #draft==0 then setStatus(T("announcement_empty")) elseif command("announce",0,draft) then draft="";typing=false end
         end
@@ -2134,9 +2151,12 @@ function OSP.installClient()
         if isMouseKey(k) then return end
         if k=="esc" then typing=false;draft="";InputClear();return end
         if k=="return" or k=="enter" then if #draft>0 and command("announce",0,draft) then draft="";typing=false end;InputClear();return end
-        if k=="backspace" then draft=draft:sub(1,-2);InputClear();return end
+        if k=="backspace" then draft=OSP.SearchInput.removeLastCharacter(draft);InputClear();return end
         if k=="space" then k=" " end
-        if #k==1 and k:match("^[%w%s%p]$") and #draft<240 then draft=draft..k end
+        if OSP.SearchInput.latinCharacter(k) then
+            local nextDraft=OSP.SearchInput.compose(draft..k)
+            if not nextDraft:find("[\204\205]") and #nextDraft<=240 then draft=nextDraft end
+        end
         InputClear()
     end
     function client.ospResult(ok,code,details,id)
