@@ -1019,6 +1019,28 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     end
 end
 
+-- Target selection changes only the preview. Role exceptions are session-wide.
+for _,size in ipairs({{640,480},{1920,1080}}) do
+    local w=world(unpack(size));local e=w.api
+    e.shared.osp.templates=e.OSP.Permissions.list({})
+    w:tick('p');w:clickControl('tab_tools');w:clickControl('tool_mode_player')
+    w:clickControl('tool_player_select');w:clickControl('tool_player_select_option_23')
+    eq(w:draw().selected,23)
+    w:clickControl('tool_player_select');w:tick('uparrow');w:draw();w:tick('enter')
+    eq(w:draw().selected,11)
+    w:clickControl('tool_mode_role')
+    local c=w:draw().controls
+    eq(c.tool_role_select.y,c.role_tool_scope.y)
+    check(c.tool_role_select.x+c.tool_role_select.w<c.role_tool_scope.x,'role and exception scope do not overlap')
+    eq(c.tools_actions,nil)
+    w:clickControl('tool_role_select');w:clickControl('tool_role_select_option_helper')
+    w:clickControl('role_tool_gun');w:clickControl('role_tool_gun_option_enabled')
+    check(w:draw().confirm.message:find('Helper',1,true),'confirm shows the selected role')
+    w:clickControl('confirm_cancel');eq(#w.sent,0)
+    w:clickControl('role_tool_scope');w:clickControl('role_tool_scope_option_role')
+    eq(w.sent[1].args[2],'role_tool_exception_scope');eq(w.sent[1].args[3],0);eq(w.sent[1].args[4],true)
+end
+
 -- Category and result action rows coexist; each dispatches its own frozen IDs.
 for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
  for _,language in ipairs({'en','pt'}) do
@@ -1499,7 +1521,8 @@ for _,size in ipairs({{640,480},{1024,768},{1920,1080}}) do
     check(not st.controls.tool_player_next,"no tool target selector")
     -- A global enabled policy can still have an old personal restriction.
     e.IsToolEnabled=function() return false end
-    for _=1,3 do if w:draw().controls.tool_sledge then break end;w:clickControl("tools_next") end
+    w:scrollTo("tool_sledge")
+    check(not w:draw().controls.tools_next,"three tools fit one scrollable page")
     w:clickControl("tool_sledge");w:clickControl("confirm_accept")
     eq(w.sent[#w.sent].args[2],"tool_policy");eq(w.sent[#w.sent].args[4].mode,"enabled","solo primary action follows effective availability")
     local id=w.sent[#w.sent].args[5]
